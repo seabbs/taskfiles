@@ -56,7 +56,7 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 |---|---|
 | `task -g hpc` | Overview: your jobs, GPU nodes and who is on them, your quota |
 | `task -g hpc:usage N=10` | Cluster-wide use: CPUs per partition, GPU nodes, jobs and CPUs per user, why jobs wait |
-| `task -g hpc:top -- --me` | Live view: [turm](https://github.com/karimknaebel/turm) if installed on the login node (refresh every `EVERY`, default 10 s; args after `--` go to turm), else `hpc:usage` on a loop |
+| `task -g hpc:top` | Live view of your jobs and their logs: [turm](https://github.com/karimknaebel/turm) if installed on the login node (`ALL=1` for everyone's jobs, whose logs you cannot read; refresh every `EVERY`, default 10 s; args after `--` go to turm), else `hpc:usage` on a loop |
 | `task -g hpc:jobs` | Your jobs, why pending ones wait, start estimates |
 | `task -g hpc:gpus` | GPU partitions and every job on them |
 | `task -g hpc:queue P=part` | Everyone's jobs, optionally one partition |
