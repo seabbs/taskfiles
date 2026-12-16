@@ -58,6 +58,8 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | Task | What it does |
 |---|---|
 | `task -g hpc` | Overview: your jobs, GPU nodes and who is on them, your quota |
+| `task -g hpc:push [SRC=. DEST=name]` | Copy a local folder to the cluster (default: here to `~/<its name>`), skipping gitignored files and `.git` (`GIT=1` keeps it); `DRY=1` lists; `DELETE=1` mirrors, after asking |
+| `task -g hpc:pull SRC=path [DEST=.]` | Copy a file or folder from the cluster (path relative to home) to here; `DRY=1` lists |
 | `task -g hpc:usage N=10` | Cluster-wide use: CPUs per partition, GPU nodes, jobs and CPUs per user, why jobs wait |
 | `task -g hpc:top` | Live view of your jobs and their logs: [turm](https://github.com/karimknaebel/turm) if installed on the login node (`ALL=1` for everyone's jobs, whose logs you cannot read; refresh every `EVERY`, default 10 s; args after `--` go to turm), else `hpc:usage` on a loop |
 | `task -g hpc:jobs` | Your jobs, why pending ones wait, start estimates |
