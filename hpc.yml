@@ -63,13 +63,13 @@ tasks:
         SH
 
   top:
-    desc: "Live cluster view: turm on the login node if installed, else usage every EVERY seconds (default 30)"
+    desc: "Live view: turm on the login node if installed (EVERY=10 s refresh; args after -- go to turm, e.g. -- --me), else usage every EVERY s"
     requires: {vars: [HPC_HOST]}
     interactive: true
     cmds:
       - >-
         if ssh {{.HPC}} 'command -v turm >/dev/null || test -x ~/.local/bin/turm';
-        then ssh -t {{.HPC}} 'PATH=$HOME/.local/bin:$PATH turm';
+        then ssh -t {{.HPC}} 'PATH=$HOME/.local/bin:$PATH turm --slurm-refresh {{.EVERY | default "10"}} --file-refresh 5 {{.CLI_ARGS}}';
         else while true; do clear; task -g hpc:usage; sleep {{.EVERY | default "30"}}; done; fi
 
   jobs:

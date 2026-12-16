@@ -56,7 +56,7 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 |---|---|
 | `task -g hpc` | Overview: your jobs, GPU nodes and who is on them, your quota |
 | `task -g hpc:usage N=10` | Cluster-wide use: CPUs per partition, GPU nodes, jobs and CPUs per user, why jobs wait |
-| `task -g hpc:top EVERY=30` | Live view: [turm](https://github.com/karimknaebel/turm) if installed on the login node, else `hpc:usage` on a loop |
+| `task -g hpc:top -- --me` | Live view: [turm](https://github.com/karimknaebel/turm) if installed on the login node (refresh every `EVERY`, default 10 s; args after `--` go to turm), else `hpc:usage` on a loop |
 | `task -g hpc:jobs` | Your jobs, why pending ones wait, start estimates |
 | `task -g hpc:gpus` | GPU partitions and every job on them |
 | `task -g hpc:queue P=part` | Everyone's jobs, optionally one partition |
@@ -69,5 +69,15 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | `task -g hpc:watch EVERY=60` | Refresh the overview |
 | `task -g hpc:cancel JOB=id` | Cancel your job, after asking |
 | `task -g hpc:ssh` | A shell on the login node |
+
+To install turm on the login node (a static binary in your home folder, checked against its published checksum):
+
+```sh
+v=0.17.0; f=turm-x86_64-unknown-linux-musl.tar.gz
+u=https://github.com/karimknaebel/turm/releases/download/v$v/$f
+cd "$(mktemp -d)" && curl -sSfLO "$u" && curl -sSfLO "$u.sha256" &&
+  sha256sum -c "$f.sha256" && tar xzf "$f" &&
+  install -Dm755 turm ~/.local/bin/turm
+```
 
 `nvidia-smi` on the login node shows nothing about compute nodes: use `hpc:gpu-use` on a job.
