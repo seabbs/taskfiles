@@ -30,6 +30,48 @@ tasks:
         echo; echo "== quota"; quota -s 2>/dev/null | tail -n +3
         SH
 
+  usage:
+    desc: "Cluster-wide use: CPUs and memory per partition, GPUs per node, jobs per user, why jobs wait"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - |
+        ssh {{.HPC}} bash -s <<'SH'
+        {{.GPUP}}
+        echo "== partitions  (CPUs allocated/idle/other/total)"
+        sinfo -h -o "%P %a %D %C" | awk '{split($4, c, "/"); u = c[4] ? 100 * c[1] / c[4] : 0;
+          printf "%-12s %-5s nodes=%-4s cpus=%-18s %3.0f%% used\n", $1, $2, $3, $4, u}'
+        echo; echo "== nodes by state"; sinfo -h -N -o "%T" | sort | uniq -c | sort -rn
+        echo; echo "== GPU nodes ($P)"
+        for n in $(sinfo -h -N -p "$P" -o "%N" | sort -u); do
+          scontrol show node "$n" | tr ' ' '\n' | awk -v n="$n" -F= '
+            $1=="State"{s=$2} $1=="CPUAlloc"{ca=$2} $1=="CPUTot"{ct=$2}
+            $1=="AllocMem"{am=$2} $1=="RealMemory"{rm=$2}
+            $1=="Gres"{g=$0; sub(/^Gres=/, "", g); sub(/\(.*/, "", g); sub(/.*:/, "", g)}
+            $1=="AllocTRES"{a=$0}
+            END{ga = match(a, /gres\/gpu[^=]*=[0-9]+/) ? substr(a, RSTART, RLENGTH) : "gpu=0";
+                sub(/.*=/, "", ga);
+                printf "%-8s %-14s gpus %s/%s  cpus %s/%s  mem %.0f/%.0fG\n",
+                  n, s, ga, g, ca, ct, am/1024, rm/1024}'
+        done
+        echo; echo "== jobs"
+        echo "running $(squeue -h -t R | wc -l), pending $(squeue -h -t PD | wc -l)"
+        echo; echo "== running jobs and CPUs by user"
+        squeue -h -t R -o "%u %C" | awk '{j[$1]++; c[$1]+=$2} END{for (u in j) printf "%6d jobs %7d cpus  %s\n", j[u], c[u], u}' | sort -rn | head -n {{.N | default "10"}}
+        echo; echo "== why pending jobs wait"
+        squeue -h -t PD -o "%r" | sort | uniq -c | sort -rn | head -n 8
+        echo; echo "== on the GPU partitions"; squeue -p "$P" -o "{{.ALLFMT}}"
+        SH
+
+  top:
+    desc: "Live view of your jobs and their logs: turm on the login node if installed (ALL=1 for everyone's, logs then unreadable; EVERY=10 s; args after -- go to turm), else usage every EVERY s"
+    requires: {vars: [HPC_HOST]}
+    interactive: true
+    cmds:
+      - >-
+        if ssh {{.HPC}} 'command -v turm >/dev/null || test -x ~/.local/bin/turm';
+        then ssh -t {{.HPC}} 'PATH=$HOME/.local/bin:$PATH turm --slurm-refresh {{.EVERY | default "10"}} --file-refresh 5 {{if not .ALL}}--me {{end}}{{.CLI_ARGS}}';
+        else while true; do clear; task -g hpc:usage; sleep {{.EVERY | default "30"}}; done; fi
+
   jobs:
     desc: "Your running and pending jobs (PD shows why it waits), with start estimates"
     requires: {vars: [HPC_HOST]}
