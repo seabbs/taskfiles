@@ -8,6 +8,10 @@ vars:
   HPC: "{{.HPC_HOST}}"
   JOBFMT: "%.10i %.9P %.28j %.2t %.10M %.10l %.4C %.7m %.12b %R"
   ALLFMT: "%.10i %.9P %.12u %.24j %.2t %.10M %.12b %R"
+  # rsync with gitignore filters; GNU rsync 3.1+ (macOS: brew install rsync).
+  RSYNC: >-
+    rsync -az --human-readable --info=stats1,progress2 --filter=':- .gitignore'
+    {{if not .GIT}}--exclude=.git{{end}} {{if .DRY}}--dry-run --itemize-changes{{end}}
   # Shell (run on the cluster) that sets P to the GPU partitions.
   GPUP: >-
     P="{{.HPC_GPU_PARTITIONS}}";
@@ -29,6 +33,28 @@ tasks:
         echo; echo "== on the GPU partitions"; squeue -p "$P" -o "{{.ALLFMT}}"
         echo; echo "== quota"; quota -s 2>/dev/null | tail -n +3
         SH
+
+  push:
+    desc: "Copy a local folder to the cluster (default: here to ~/<its name>); skips gitignored files and .git (GIT=1 keeps it); DRY=1 lists; DELETE=1 mirrors (asks)"
+    requires: {vars: [HPC_HOST]}
+    dir: "{{.USER_WORKING_DIR}}"
+    vars:
+      SRC: '{{.SRC | default "."}}'
+      NAME:
+        sh: basename "$(cd "{{.USER_WORKING_DIR}}" && cd "{{.SRC | default "."}}" && pwd)"
+      DEST: '{{.DEST | default .NAME}}'
+    prompt: '{{if .DELETE}}Mirror {{.SRC}} to {{.HPC}}:{{.DEST}}, deleting files there that are not here?{{else}}{{end}}'
+    cmds:
+      - ssh {{.HPC}} mkdir -p '{{.DEST}}'
+      - '{{.RSYNC}} {{if .DELETE}}--delete{{end}} "{{.SRC}}/" {{.HPC}}:"{{.DEST}}/"'
+      - echo "-> {{.HPC}}:{{.DEST}}"
+
+  pull:
+    desc: "Copy SRC (a path on the cluster, relative to home) back to DEST (default: here); DRY=1 lists"
+    requires: {vars: [HPC_HOST, SRC]}
+    dir: "{{.USER_WORKING_DIR}}"
+    cmds:
+      - '{{.RSYNC}} {{.HPC}}:"{{.SRC}}" "{{.DEST | default "."}}"'
 
   usage:
     desc: "Cluster-wide use: CPUs and memory per partition, GPUs per node, jobs per user, why jobs wait"
