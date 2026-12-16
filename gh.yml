@@ -1,0 +1,32 @@
+version: "3"
+
+# GitHub across repos, with the gh CLI.
+
+tasks:
+  prs:
+    desc: "Your open PRs across GitHub (failing checks first) and reviews asked of you"
+    cmds:
+      - echo "== yours, checks failing"
+      - gh search prs --author @me --state open --checks failure --sort updated --limit 30
+      - echo; echo "== yours, all open"
+      - gh search prs --author @me --state open --sort updated --limit {{.N | default "30"}}
+      - echo; echo "== review requested"
+      - gh search prs --review-requested @me --state open --sort updated --limit 30
+
+  runs:
+    desc: "Recent failed workflow runs in REPO (default: the repo you are in)"
+    dir: "{{.USER_WORKING_DIR}}"
+    cmds:
+      - >-
+        gh run list {{if .REPO}}-R {{.REPO}}{{end}} --status failure
+        --limit {{.N | default "10"}}
+
+  dash:
+    desc: "gh dash: interactive PR and issue dashboard (needs the gh-dash extension)"
+    interactive: true
+    preconditions:
+      - sh: gh extension list | grep -q gh-dash
+        msg: "install it: gh extension install dlvhdr/gh-dash"
+    cmds:
+      - gh dash
+

@@ -23,6 +23,29 @@ task -g --list
 
 Settings live in `~/.config/taskfiles/env` (or the environment), so nothing personal goes in the repository.
 
+## Settings
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `BOX_HOST` | `box:*` | SSH alias of the machine to check; unset means this machine (`BOX=` overrides per call) |
+| `HPC_HOST` | `hpc:*` | SSH alias of the cluster's login node |
+| `HPC_GPU_PARTITIONS` | `hpc:*` | GPU partitions, if Slurm's GRES does not show them |
+| `CODE_DIR`, `CODE_DEPTH`, `CODE_SKIP` | `git:*` | Where your repos are (default `~/code`, 3 deep), and paths to skip (default `/archive/`) |
+| `CACHE_PATHS` | `box:caches` | Extra cache folders to size |
+
+## Tasks
+
+| Area | Tasks |
+|---|---|
+| Any machine | `box` (overview), `box:top`, `box:gpu`, `box:disk DIR=`, `box:caches`, `box:prune` (asks first), `box:ports`, `box:attach S=`, `box:watch`, `box:btop`, `box:nvtop` |
+| GitHub | `gh:prs` (yours across GitHub, failing first; reviews asked of you), `gh:runs`, `gh:dash` (the gh-dash extension) |
+| Git | `git:worktrees`, `git:dirty`, `git:prune` (asks first), `git:ui` (lazygit here) |
+| SSH | `ssh:check HOST=`, `ssh:key HOST= GATEWAY=` (asks first) |
+| macOS | `awake HOURS=`, `awake:status`, `asleep` |
+| Slurm | see below |
+
+Everything is read-only unless it says it asks first; try `--dry` to see what a task would run.
+
 ## HPC (Slurm)
 
 `HPC_HOST` names an SSH alias in `~/.ssh/config` that reaches the cluster's login node, with its user, key and any gateway (`ProxyJump`).

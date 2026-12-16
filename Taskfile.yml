@@ -7,7 +7,14 @@ version: "3"
 silent: true
 
 includes:
+  box: ./box.yml
+  gh: ./gh.yml
+  git: ./git.yml
   hpc: ./hpc.yml
+  ssh: ./ssh.yml
+  mac:
+    taskfile: ./mac.yml
+    flatten: true
 
 tasks:
   default:

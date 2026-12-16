@@ -1,0 +1,65 @@
+version: "3"
+
+# Git across the repos under CODE_DIR (default ~/code), CODE_DEPTH deep.
+
+vars:
+  CODE: '{{.CODE_DIR | default (print .HOME "/code")}}'
+  DEPTH: '{{.CODE_DEPTH | default "3"}}'
+  # Paths (extended regex) to leave out, e.g. archived repos.
+  SKIP: '{{.CODE_SKIP | default "/archive/"}}'
+
+tasks:
+  worktrees:
+    desc: "Every extra worktree under CODE_DIR, with branch, uncommitted files and age"
+    cmds:
+      - |
+        find "{{.CODE}}" -mindepth 2 -maxdepth {{.DEPTH}} -name .git -type d -prune | grep -v -E "{{.SKIP}}" |
+        while read -r g; do
+          r=${g%/.git}
+          git -C "$r" worktree list --porcelain | awk '/^worktree /{print substr($0,10)}' |
+          tail -n +2 | while read -r w; do
+            if [ -d "$w" ]; then
+              b=$(git -C "$w" branch --show-current)
+              n=$(git -C "$w" status --porcelain | wc -l | tr -d ' ')
+              a=$(git -C "$w" log -1 --format=%cr 2>/dev/null)
+              printf '%-40s %-44s dirty=%-4s %s\n' "${r#{{.CODE}}/}" "${b:-detached}" "$n" "$a"
+            else
+              printf '%-40s MISSING %s (git worktree prune)\n' "${r#{{.CODE}}/}" "$w"
+            fi
+          done
+        done
+
+  dirty:
+    desc: "Repos under CODE_DIR with uncommitted changes or unpushed commits"
+    cmds:
+      - |
+        find "{{.CODE}}" -mindepth 2 -maxdepth {{.DEPTH}} -name .git -type d -prune | grep -v -E "{{.SKIP}}" |
+        while read -r g; do
+          r=${g%/.git}
+          n=$(git -C "$r" status --porcelain | wc -l | tr -d ' ')
+          up=$(git -C "$r" rev-list --count @{u}..HEAD 2>/dev/null || echo "-")
+          [ "$n" != 0 ] || [ "$up" != 0 ] &&
+            printf '%-45s %-28s dirty=%-4s ahead=%s\n' \
+              "${r#{{.CODE}}/}" "$(git -C "$r" branch --show-current)" "$n" "$up"
+        done
+        true
+
+  prune:
+    desc: "Drop worktree records whose dirs are gone and fetch --prune, across CODE_DIR (asks first)"
+    prompt: "Prune stale worktree records and remote branches in every repo under {{.CODE}}?"
+    cmds:
+      - |
+        find "{{.CODE}}" -mindepth 2 -maxdepth {{.DEPTH}} -name .git -type d -prune | grep -v -E "{{.SKIP}}" |
+        while read -r g; do
+          r=${g%/.git}
+          git -C "$r" worktree prune -v
+          git -C "$r" fetch --quiet --prune 2>/dev/null || echo "fetch failed: ${r#{{.CODE}}/}"
+        done
+
+  ui:
+    desc: "lazygit in the repo you are in"
+    dir: "{{.USER_WORKING_DIR}}"
+    interactive: true
+    cmds:
+      - lazygit
+

@@ -1,0 +1,28 @@
+version: "3"
+
+# macOS: keep awake.
+
+tasks:
+  awake:
+    desc: "Keep the Mac awake for HOURS (default 1, fractions fine); Ctrl-C to stop"
+    platforms: [darwin]
+    interactive: true
+    vars:
+      SECS:
+        sh: awk 'BEGIN { print int({{.HOURS | default "1"}} * 3600) }'
+    cmds:
+      - echo "Awake for {{.HOURS | default "1"}}h, until $(date -v+{{.SECS}}S '+%a %H:%M')"
+      - caffeinate -i -t {{.SECS}}
+
+  awake:status:
+    desc: "What is keeping the Mac awake"
+    platforms: [darwin]
+    cmds:
+      - pgrep -lf caffeinate || echo "no caffeinate"
+      - pmset -g assertions | grep -E 'PreventUserIdleSystemSleep|PreventSystemSleep' | head -n 10
+
+  asleep:
+    desc: "Stop your caffeinate processes so the Mac can sleep"
+    platforms: [darwin]
+    cmds:
+      - pkill -x -u "$USER" caffeinate && echo stopped || echo "none running"

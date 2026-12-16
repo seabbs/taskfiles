@@ -1,0 +1,150 @@
+version: "3"
+
+# Health of a machine, local or over ssh: BOX=<ssh alias> or BOX_HOST;
+# localhost (the default) runs here without ssh.
+
+vars:
+  BOX: '{{.BOX | default .BOX_HOST | default "localhost"}}'
+  SSH_OPTS: "-T -o BatchMode=yes -o ConnectTimeout=10"
+  # Runs a POSIX sh script given on stdin, here or on BOX.
+  RUN: >-
+    {{if eq .BOX "localhost"}}sh -s{{else}}ssh {{.SSH_OPTS}} {{.BOX}} sh -s{{end}}
+  # Non-login ssh shells often miss user-installed tools (uv, juliaup).
+  PATHFIX: 'export PATH="$HOME/.local/bin:$HOME/.juliaup/bin:$HOME/.cargo/bin:$PATH"'
+
+tasks:
+  default:
+    desc: "Box overview: load per core, memory, disk, GPUs, tmux sessions (BOX=host)"
+    cmds:
+      - |
+        {{.RUN}} <<'EOF'
+        {{.PATHFIX}}
+        echo "== $(hostname)  $(date '+%F %H:%M')"
+        cores=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+        echo "$(uptime | sed 's/.*load/load/')  cores: $cores"
+        echo; echo "== memory"
+        free -h 2>/dev/null || {
+          sysctl -n hw.memsize | awk '{printf "total %.0fG\n", $1/2^30}'
+          memory_pressure 2>/dev/null | tail -n 1
+        }
+        echo; echo "== disk"; df -h "$HOME" / 2>/dev/null | uniq
+        echo; echo "== gpus"
+        if command -v nvidia-smi >/dev/null; then
+          nvidia-smi --format=csv,noheader \
+            --query-gpu=index,name,utilization.gpu,memory.used,memory.total
+        else echo "none"; fi
+        echo; echo "== tmux"; tmux ls 2>/dev/null || echo "no server"
+        EOF
+
+  top:
+    desc: "Top processes by CPU, then by memory (BOX=host, N=rows, default 15)"
+    cmds:
+      - |
+        {{.RUN}} <<'EOF'
+        n={{.N | default "15"}}
+        fmt="pid,user,etime,pcpu,pmem,rss,args"
+        echo "== by cpu"; ps -eo "$fmt" | sort -k4 -rn | head -n "$n" | cut -c1-200
+        echo; echo "== by memory"; ps -eo "$fmt" | sort -k6 -rn | head -n "$n" | cut -c1-200
+        EOF
+
+  gpu:
+    desc: "GPU use and the processes on each GPU, with owner and run time (BOX=host)"
+    cmds:
+      - |
+        {{.RUN}} <<'EOF'
+        command -v nvidia-smi >/dev/null || { echo "no nvidia-smi"; exit 0; }
+        nvidia-smi --format=csv --query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu
+        echo
+        nvidia-smi --format=csv,noheader --query-compute-apps=pid,gpu_uuid,used_memory |
+        while IFS=, read -r pid gpu mem; do
+          printf '%-8s %-10s %s\n' "$pid" "$mem" "$(ps -o user=,etime=,args= -p "$pid" | cut -c1-150)"
+        done
+        EOF
+
+  disk:
+    desc: "Biggest entries under DIR (default ~) on BOX; N=rows (default 15)"
+    cmds:
+      - |
+        {{.RUN}} <<'EOF'
+        d={{.DIR | default "$HOME"}}
+        df -h "$d" | tail -n 1
+        echo; du -xsh "$d"/* "$d"/.[!.]* 2>/dev/null | sort -rh | head -n {{.N | default "15"}}
+        EOF
+
+  caches:
+    desc: "Size of language and tool caches (Julia, uv, pip, npm, R, Hugging Face, ...) on BOX"
+    cmds:
+      - |
+        {{.RUN}} <<'EOF'
+        for p in \
+          "$HOME/.julia/compiled" "$HOME/.julia/artifacts" "$HOME/.julia/packages" \
+          "$HOME/.julia/registries" "$HOME/.julia/juliaup" \
+          "$HOME/.cache/uv" "$HOME/Library/Caches/uv" \
+          "$HOME/.cache/pip" "$HOME/Library/Caches/pip" "$HOME/.conda/pkgs" \
+          "$HOME/.npm" "$HOME/.cache/huggingface" "$HOME/.cache/R" \
+          "$HOME/Library/Caches/org.R-project.R" "$HOME/.local/share/renv" \
+          "$HOME/.cargo/registry" "$HOME/Library/Caches/Homebrew" \
+          {{.CACHE_PATHS}}; do
+          [ -e "$p" ] && du -sh "$p" 2>/dev/null
+        done | sort -rh
+        EOF
+
+  prune:
+    desc: "Free cache space on BOX: uv prune, npm verify, Julia Pkg.gc and old compiled files (asks first)"
+    prompt: "Prune caches on {{.BOX}}? Julia steps are skipped while julia runs."
+    cmds:
+      - |
+        {{.RUN}} <<'EOF'
+        {{.PATHFIX}}
+        df -h "$HOME" | tail -n 1
+        command -v uv  >/dev/null && uv cache prune 2>&1 | tail -n 1
+        command -v npm >/dev/null && npm cache verify 2>&1 | tail -n 2
+        if command -v julia >/dev/null && ! pgrep -x julia >/dev/null; then
+          julia --startup-file=no -e 'using Pkg; Pkg.gc()' 2>&1 | tail -n 3
+          find "$HOME/.julia/compiled" -type f -mtime +{{.DAYS | default "30"}} -delete
+          find "$HOME/.julia/compiled" -type d -empty -delete
+        else
+          echo "julia: skipped (not found or running)"
+        fi
+        df -h "$HOME" | tail -n 1
+        EOF
+
+  ports:
+    desc: "Listening TCP ports and their processes (BOX=host)"
+    cmds:
+      - |
+        {{.RUN}} <<'EOF'
+        ss -ltnp 2>/dev/null || lsof -nP -iTCP -sTCP:LISTEN
+        EOF
+
+
+  attach:
+    desc: "Attach to tmux session S on BOX (lists sessions if S is unset)"
+    preconditions:
+      - sh: '[ "{{.BOX}}" != localhost ]'
+        msg: "set BOX=<ssh alias> or BOX_HOST"
+    interactive: true
+    cmds:
+      - >-
+        {{if .S}}ssh -t {{.BOX}} tmux attach -t {{.S}}
+        {{else}}ssh {{.SSH_OPTS}} {{.BOX}} tmux ls{{end}}
+
+  watch:
+    desc: "Refresh the box overview every EVERY seconds (default 60); Ctrl-C to stop"
+    cmds:
+      - >-
+        while true; do clear; task -g box BOX={{.BOX}};
+        sleep {{.EVERY | default "60"}}; done
+
+  btop:
+    desc: "btop on BOX (or here): interactive CPU, memory, disk and process view"
+    interactive: true
+    cmds:
+      - '{{if eq .BOX "localhost"}}btop{{else}}ssh -t {{.BOX}} btop{{end}}'
+
+  nvtop:
+    desc: "nvtop on BOX: interactive GPU view (NVIDIA)"
+    interactive: true
+    cmds:
+      - '{{if eq .BOX "localhost"}}nvtop{{else}}ssh -t {{.BOX}} nvtop{{end}}'
+

@@ -1,0 +1,42 @@
+version: "3"
+
+# SSH set-up helpers.
+
+vars:
+  SSH_OPTS: "-T -o BatchMode=yes -o ConnectTimeout=10"
+
+tasks:
+  check:
+    desc: "Show how ssh resolves HOST (hostname, user, jump host, key) and test a key login"
+    requires:
+      vars: [HOST]
+    cmds:
+      - ssh -G {{.HOST}} | grep -E '^(hostname|user|port|proxyjump|identityfile) '
+      - >-
+        ssh {{.SSH_OPTS}} {{.HOST}} 'echo "ok: $(whoami)@$(hostname)"'
+        || echo "no key login to {{.HOST}}"
+
+  key:
+    desc: "New ed25519 key for HOST, copied to GATEWAY (optional) then HOST; KEY=path"
+    requires:
+      vars: [HOST]
+    vars:
+      KEY: '{{.KEY | default (print .HOME "/.ssh/" .HOST "_ed25519")}}'
+    prompt: "Create {{.KEY}} and install it on {{if .GATEWAY}}{{.GATEWAY}} and {{end}}{{.HOST}}?"
+    interactive: true
+    preconditions:
+      - sh: test ! -e {{.KEY}}
+        msg: "{{.KEY}} exists; pass KEY=<new path> or use ssh-copy-id"
+    cmds:
+      - ssh-keygen -t ed25519 -f {{.KEY}} -C "$USER@{{.HOST}} $(date +%F)"
+      - '{{if .GATEWAY}}ssh-copy-id -i {{.KEY}}.pub {{.GATEWAY}}{{end}}'
+      - ssh-copy-id -i {{.KEY}}.pub {{if .GATEWAY}}-o ProxyJump={{.GATEWAY}}{{end}} {{.HOST}}
+      - |
+        cat <<EOF
+        Add to ~/.ssh/config if not there:
+
+        Host {{.HOST}}
+          IdentityFile {{.KEY}}
+          IdentitiesOnly yes{{if .GATEWAY}}
+          ProxyJump {{.GATEWAY}}{{end}}
+        EOF
