@@ -32,13 +32,16 @@ Settings live in `~/.config/taskfiles/env` (or the environment), so nothing pers
 | `HPC_GPU_PARTITIONS` | `hpc:*` | GPU partitions, if Slurm's GRES does not show them |
 | `CODE_DIR`, `CODE_DEPTH`, `CODE_SKIP` | `git:*` | Where your repos are (default `~/code`, 3 deep), and paths to skip (default `/archive/`) |
 | `CACHE_PATHS` | `box:caches` | Extra cache folders to size |
+| `GH_ME` | `gh:prs`, `gh:issues` | Who `@me` means in queries (default: gh's active account) |
+| `GH_AS` | `gh:*` | A logged-in gh account to run as, e.g. your own when a bot account is active |
+| `GH_DASH_CONFIG` | `gh:prs`, `gh:issues` | gh-dash config whose sections they follow (default `~/.config/gh-dash/config.yml`) |
 
 ## Tasks
 
 | Area | Tasks |
 |---|---|
 | Any machine | `box` (overview), `box:top`, `box:gpu`, `box:disk DIR=`, `box:caches`, `box:prune` (asks first), `box:ports`, `box:attach S=`, `box:watch`, `box:btop`, `box:nvtop` |
-| GitHub | `gh:prs` (yours across GitHub, failing first; reviews asked of you), `gh:runs`, `gh:dash` (the gh-dash extension) |
+| GitHub | `gh:prs`, `gh:issues` (the sections of your gh-dash config, as text; built-in defaults without one), `gh:runs`, `gh:dash` (the gh-dash extension) |
 | Git | `git:worktrees`, `git:dirty`, `git:prune` (asks first), `git:ui` (lazygit here) |
 | SSH | `ssh:check HOST=`, `ssh:key HOST= GATEWAY=` (asks first) |
 | macOS | `awake HOURS=`, `awake:status`, `asleep` |

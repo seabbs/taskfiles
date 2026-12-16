@@ -1,17 +1,57 @@
 version: "3"
 
 # GitHub across repos, with the gh CLI.
+# GH_ME: who @me means in queries (default: gh's active account).
+# GH_AS: a logged-in gh account to run as (e.g. your own when a bot is
+# active); its token is read with `gh auth token --user`.
+# GH_DASH_CONFIG: gh-dash config whose sections prs/issues follow.
+
+vars:
+  ME: '{{.GH_ME | default "@me"}}'
+  DASH: '{{.GH_DASH_CONFIG | default (print .HOME "/.config/gh-dash/config.yml")}}'
+  AUTH: '{{if .GH_AS}}export GH_TOKEN="$(gh auth token --user {{.GH_AS}})";{{end}}'
 
 tasks:
   prs:
-    desc: "Your open PRs across GitHub (failing checks first) and reviews asked of you"
+    desc: "PRs by the sections of your gh-dash config, as text (GH_ME, GH_AS, N per section)"
     cmds:
-      - echo "== yours, checks failing"
-      - gh search prs --author @me --state open --checks failure --sort updated --limit 30
-      - echo; echo "== yours, all open"
-      - gh search prs --author @me --state open --sort updated --limit {{.N | default "30"}}
-      - echo; echo "== review requested"
-      - gh search prs --review-requested @me --state open --sort updated --limit 30
+      - task: _sections
+        vars: {KIND: pr, KEY: prSections}
+
+  issues:
+    desc: "Issues by the issuesSections of your gh-dash config, as text"
+    cmds:
+      - task: _sections
+        vars: {KIND: issue, KEY: issuesSections}
+
+  _sections:
+    internal: true
+    cmds:
+      - |
+        {{.AUTH}}
+        cfg="{{.DASH}}"
+        if [ -f "$cfg" ]; then
+          # title<TAB>filters for each entry of the KEY list.
+          secs=$(awk -v key="{{.KEY}}:" '
+            $0 ~ "^"key {on=1; next}
+            on && /^[^ #-]/ {on=0}
+            on && /- title:/ {sub(/.*- title: */, ""); t=$0}
+            on && /filters:/ {sub(/.*filters: */, ""); gsub(/"/, ""); print t "\t" $0}
+          ' "$cfg")
+        fi
+        [ -n "$secs" ] || secs=$(printf 'Mine\tis:open author:@me\nReview requested\tis:open review-requested:@me\n')
+        printf '%s\n' "$secs" | while IFS="$(printf '\t')" read -r title filters; do
+          [ -n "$filters" ] || continue
+          # Unscoped sections (only is:/sort:) would search all of GitHub.
+          rest=$(printf '%s' "$filters" | sed -E 's/(^| )(is|sort):[^ ]+//g; s/ //g')
+          [ -n "$rest" ] || continue
+          q=$(printf '%s' "is:{{.KIND}} $filters" | sed -E 's/(^| )sort:[^ ]+//g; s/@me/{{.ME}}/g')
+          echo "== $title  ($q)"
+          gh api -X GET search/issues -f q="$q" -f sort=updated -f per_page={{.N | default "15"}} \
+            --jq '.items[] | [(.repository_url | sub(".*/repos/"; "")) + "#" + (.number|tostring), .title[0:70], .updated_at[0:10]] | @tsv' \
+            | column -t -s "$(printf '\t')"
+          echo
+        done
 
   runs:
     desc: "Recent failed workflow runs in REPO (default: the repo you are in)"
@@ -28,5 +68,5 @@ tasks:
       - sh: gh extension list | grep -q gh-dash
         msg: "install it: gh extension install dlvhdr/gh-dash"
     cmds:
-      - gh dash
+      - '{{if .GH_AS}}GH_TOKEN="$(gh auth token --user {{.GH_AS}})" {{end}}gh dash'
 
