@@ -1,0 +1,127 @@
+version: "3"
+
+# Slurm cluster tasks. The cluster is the SSH alias in HPC_HOST, which
+# ~/.ssh/config resolves (user, key, gateway). GPU partitions are found
+# from Slurm's GRES unless HPC_GPU_PARTITIONS lists them.
+
+vars:
+  HPC: "{{.HPC_HOST}}"
+  JOBFMT: "%.10i %.9P %.28j %.2t %.10M %.10l %.4C %.7m %.12b %R"
+  ALLFMT: "%.10i %.9P %.12u %.24j %.2t %.10M %.12b %R"
+  # Shell (run on the cluster) that sets P to the GPU partitions.
+  GPUP: >-
+    P="{{.HPC_GPU_PARTITIONS}}";
+    [ -n "$P" ] || P=$(sinfo -h -o "%P %G" | awk '$2 ~ /gpu/ {sub(/\*$/, "", $1); print $1}' | sort -u | paste -sd, -)
+
+tasks:
+  default:
+    desc: "Overview: your jobs, GPU nodes and who is on them, your quota"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - |
+        ssh {{.HPC}} bash -s <<'SH'
+        {{.GPUP}}
+        echo "== your jobs"; squeue --me -o "{{.JOBFMT}}"
+        echo; echo "== GPU nodes ($P)"
+        for n in $(sinfo -h -N -p "$P" -o "%N" | sort -u); do
+          scontrol show node $n | awk -v n=$n '/ State=/{s=$1} /CfgTRES/{c=$1} /AllocTRES/{a=$1} END{print n, s, c, a}'
+        done
+        echo; echo "== on the GPU partitions"; squeue -p "$P" -o "{{.ALLFMT}}"
+        echo; echo "== quota"; quota -s 2>/dev/null | tail -n +3
+        SH
+
+  jobs:
+    desc: "Your running and pending jobs (PD shows why it waits), with start estimates"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - ssh {{.HPC}} 'squeue --me -o "{{.JOBFMT}}"; echo; squeue --me --start -t PD 2>/dev/null'
+
+  gpus:
+    desc: "GPU partitions: nodes, GPUs allocated, and every job on them"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - |
+        ssh {{.HPC}} bash -s <<'SH'
+        {{.GPUP}}
+        sinfo -p "$P" -N -o "%10N %10P %12t %15G %15C %10m %10e"
+        echo; squeue -p "$P" -o "{{.ALLFMT}}"
+        SH
+
+  queue:
+    desc: "Everyone's jobs; P=partition to filter"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - ssh {{.HPC}} 'squeue {{if .P}}-p {{.P}}{{end}} -o "{{.ALLFMT}}"'
+
+  nodes:
+    desc: "Partitions, time limits, node states and GPUs"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - ssh {{.HPC}} 'sinfo -s; echo; sinfo -o "%15P %12l %6D %10t %20G"'
+
+  access:
+    desc: "Check you can submit: Slurm association and a --test-only job per partition"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - |
+        ssh {{.HPC}} bash -s <<'SH'
+        {{.GPUP}}
+        echo "== association"; sacctmgr -n -p show assoc where user=$USER format=account,partition,qos
+        for p in $(sinfo -h -o "%P" | tr -d "*" | sort -u); do
+          g=""; case ",$P," in *",$p,"*) g="--gres=gpu:1";; esac
+          printf "%-12s " $p; sbatch --test-only -p $p $g -c 1 --mem=1G -t 00:05:00 --wrap=true 2>&1 | head -1
+        done
+        SH
+
+  history:
+    desc: "Your jobs since SINCE (default today), with state, time and memory used"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - >-
+        ssh {{.HPC}} 'sacct -X --starttime {{.SINCE | default "today"}}
+        -o JobID,JobName%28,Partition,State,ExitCode,Elapsed,MaxRSS,ReqMem,AllocTRES%35'
+
+  job:
+    desc: "One job in detail: JOB=id (settings, efficiency, log paths)"
+    requires: {vars: [HPC_HOST, JOB]}
+    cmds:
+      - >-
+        ssh {{.HPC}} 'scontrol show job {{.JOB}} 2>/dev/null
+        || sacct -j {{.JOB}} -o JobID,JobName%28,State,ExitCode,Elapsed,MaxRSS,AllocTRES%35;
+        echo; seff {{.JOB}} 2>/dev/null'
+
+  log:
+    desc: "Tail a job's output: JOB=id, N=lines (default 40)"
+    requires: {vars: [HPC_HOST, JOB]}
+    cmds:
+      - >-
+        ssh {{.HPC}} 'f=$(scontrol show job {{.JOB}} | sed -n "s/.*StdOut=//p");
+        echo "== $f"; tail -n {{.N | default "40"}} "$f"'
+
+  gpu-use:
+    desc: "nvidia-smi inside your running job JOB=id"
+    requires: {vars: [HPC_HOST, JOB]}
+    interactive: true
+    cmds:
+      - ssh -t {{.HPC}} 'srun --jobid {{.JOB}} --overlap --pty nvidia-smi'
+
+  watch:
+    desc: "Refresh the overview every EVERY seconds (default 60); Ctrl-C to stop"
+    requires: {vars: [HPC_HOST]}
+    interactive: true
+    cmds:
+      - while true; do clear; date; task -g hpc; sleep {{.EVERY | default "60"}}; done
+
+  cancel:
+    desc: "Cancel your job JOB=id (asks first)"
+    prompt: "Cancel job {{.JOB}} on {{.HPC}}?"
+    requires: {vars: [HPC_HOST, JOB]}
+    cmds:
+      - ssh {{.HPC}} 'squeue -j {{.JOB}} --me -h -o "%i %j %T" | grep -q . && scancel {{.JOB}} && echo "cancelled {{.JOB}}"'
+
+  ssh:
+    desc: "Open a shell on the login node"
+    requires: {vars: [HPC_HOST]}
+    interactive: true
+    cmds:
+      - ssh {{.HPC}}

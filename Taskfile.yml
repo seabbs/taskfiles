@@ -1,0 +1,15 @@
+version: "3"
+
+# Global tasks, included from a small ~/Taskfile.yml (see README) and
+# run with `task -g <name>`. Personal settings (hosts and so on) go in
+# ~/.config/taskfiles/env, never in this repository.
+
+silent: true
+
+includes:
+  hpc: ./hpc.yml
+
+tasks:
+  default:
+    cmds:
+      - task -g --list
