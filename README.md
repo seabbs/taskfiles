@@ -38,13 +38,14 @@ Settings live in `~/.config/taskfiles/env` (or the environment), so nothing pers
 | Area | Tasks |
 |---|---|
 | Any machine | `box` (overview), `box:top`, `box:gpu`, `box:disk DIR=`, `box:caches`, `box:prune` (asks first), `box:ports`, `box:attach S=`, `box:watch`, `box:btop`, `box:nvtop` |
-| GitHub | `gh:prs` (yours across GitHub, failing first; reviews asked of you), `gh:runs`, `gh:dash` (the gh-dash extension) |
-| Git | `git:worktrees`, `git:dirty`, `git:prune` (asks first), `git:ui` (lazygit here) |
+| GitHub | `gh:prs` (one table: yours with check status, failing first; reviews asked of you), `gh:runs`, `gh:dash` (the gh-dash extension) |
+| Git | `git:worktrees` and `git:dirty` (by org, ● uncommitted, ↑ unpushed), `git:prune` (asks first), `git:ui` (lazygit here) |
 | SSH | `ssh:check HOST=`, `ssh:key HOST= GATEWAY=` (asks first) |
 | macOS | `awake HOURS=`, `awake:status`, `asleep` |
 | Slurm | see below |
 
 Everything is read-only unless it says it asks first; try `--dry` to see what a task would run.
+Overview tasks (`box`, `box:disk`, `box:caches`, `git:dirty`, `git:worktrees`, `gh:prs`, `hpc:usage`, `hpc:jobs`) draw bars and glyphs in colour. Set `COLOR=0` for plain text.
 
 ## HPC (Slurm)
 
@@ -60,7 +61,7 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), why jobs wait, a timeline of when jobs run or are due to start, and your CPU- and GPU-hours by day. Settings `HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0` |
 | `task -g hpc:usage-text N=10` | The same facts as plain text, with memory and node states |
 | `task -g hpc:top` | Live view of your jobs and their logs: [turm](https://github.com/karimknaebel/turm) if installed on the login node (`ALL=1` for everyone's jobs, whose logs you cannot read; refresh every `EVERY`, default 10 s; args after `--` go to turm), else `hpc:usage` on a loop |
-| `task -g hpc:jobs` | Your jobs, why pending ones wait, start estimates |
+| `task -g hpc:jobs` | Your jobs with context: name, time used of limit, working folder, script, notes, why pending ones wait (`ALL=1` for everyone's); start estimates |
 | `task -g hpc:gpus` | GPU partitions and every job on them |
 | `task -g hpc:queue P=part` | Everyone's jobs, optionally one partition |
 | `task -g hpc:nodes` | Partitions, time limits, node states, GPUs |

@@ -8,39 +8,56 @@ vars:
   # Paths (extended regex) to leave out, e.g. archived repos.
   SKIP: '{{.CODE_SKIP | default "/archive/"}}'
 
+  # Shell snippet that sets colour variables; COLOR=0 turns them off.
+  CLR: >-
+    if [ "${COLOR:-1}" = 0 ]; then B=; D=; G=; Y=; R=; C=; Z=;
+    else B=$(printf '\033[1m'); D=$(printf '\033[2m'); G=$(printf '\033[32m');
+    Y=$(printf '\033[33m'); R=$(printf '\033[31m'); C=$(printf '\033[36m'); Z=$(printf '\033[0m'); fi
+
 tasks:
   worktrees:
-    desc: "Every extra worktree under CODE_DIR, with branch, uncommitted files and age"
+    desc: "Every extra worktree under CODE_DIR, by org, with branch, uncommitted files (●) and age"
     cmds:
       - |
-        find "{{.CODE}}" -mindepth 2 -maxdepth {{.DEPTH}} -name .git -type d -prune | grep -v -E "{{.SKIP}}" |
+        COLOR={{.COLOR | default "1"}}; {{.CLR}}
+        last=
+        find "{{.CODE}}" -mindepth 2 -maxdepth {{.DEPTH}} -name .git -type d -prune | grep -v -E "{{.SKIP}}" | sort |
         while read -r g; do
-          r=${g%/.git}
+          r=${g%/.git}; rel=${r#{{.CODE}}/}; org=${rel%%/*}; name=${rel#*/}
           git -C "$r" worktree list --porcelain | awk '/^worktree /{print substr($0,10)}' |
           tail -n +2 | while read -r w; do
+            [ "$org" != "$(cat "${TMPDIR:-/tmp}/.gitwt.last" 2>/dev/null)" ] &&
+              { printf '\n%s%s%s\n' "$B" "$org" "$Z"; printf '%s' "$org" >"${TMPDIR:-/tmp}/.gitwt.last"; }
             if [ -d "$w" ]; then
               b=$(git -C "$w" branch --show-current)
               n=$(git -C "$w" status --porcelain | wc -l | tr -d ' ')
               a=$(git -C "$w" log -1 --format=%cr 2>/dev/null)
-              printf '%-40s %-44s dirty=%-4s %s\n' "${r#{{.CODE}}/}" "${b:-detached}" "$n" "$a"
+              if [ "$n" != 0 ]; then m="${Y}●$n${Z}"; else m="${D}·${Z}"; fi
+              printf '  %-32s %-42s %b %s%s%s\n' "$name" "${b:-detached}" "$m" "$D" "$a" "$Z"
             else
-              printf '%-40s MISSING %s (git worktree prune)\n' "${r#{{.CODE}}/}" "$w"
+              printf '  %-32s %sMISSING%s %s (git worktree prune)\n' "$name" "$R" "$Z" "$w"
             fi
           done
         done
+        rm -f "${TMPDIR:-/tmp}/.gitwt.last"
 
   dirty:
-    desc: "Repos under CODE_DIR with uncommitted changes or unpushed commits"
+    desc: "Repos under CODE_DIR with uncommitted changes (●) or unpushed commits (↑), by org"
     cmds:
       - |
-        find "{{.CODE}}" -mindepth 2 -maxdepth {{.DEPTH}} -name .git -type d -prune | grep -v -E "{{.SKIP}}" |
+        COLOR={{.COLOR | default "1"}}; {{.CLR}}
+        last=
+        find "{{.CODE}}" -mindepth 2 -maxdepth {{.DEPTH}} -name .git -type d -prune | grep -v -E "{{.SKIP}}" | sort |
         while read -r g; do
-          r=${g%/.git}
+          r=${g%/.git}; rel=${r#{{.CODE}}/}; org=${rel%%/*}; name=${rel#*/}
           n=$(git -C "$r" status --porcelain | wc -l | tr -d ' ')
           up=$(git -C "$r" rev-list --count @{u}..HEAD 2>/dev/null || echo "-")
-          [ "$n" != 0 ] || [ "$up" != 0 ] &&
-            printf '%-45s %-28s dirty=%-4s ahead=%s\n' \
-              "${r#{{.CODE}}/}" "$(git -C "$r" branch --show-current)" "$n" "$up"
+          if [ "$n" != 0 ] || { [ "$up" != 0 ] && [ "$up" != "-" ]; }; then
+            if [ "$org" != "$last" ]; then printf '\n%s%s%s\n' "$B" "$org" "$Z"; last=$org; fi
+            if [ "$n" != 0 ]; then m="${Y}●$n${Z}"; else m="${D}·${Z}"; fi
+            if [ "$up" != 0 ] && [ "$up" != "-" ]; then u="${C}↑$up${Z}"; else u=""; fi
+            printf '  %-34s %-34s %b  %b\n' "$name" "$(git -C "$r" branch --show-current)" "$m" "$u"
+          fi
         done
         true
 

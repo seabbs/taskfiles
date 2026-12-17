@@ -4,14 +4,29 @@ version: "3"
 
 tasks:
   prs:
-    desc: "Your open PRs across GitHub (failing checks first) and reviews asked of you"
+    desc: "Your open PRs across GitHub in one table (✗ failing, … running, ✓ passing, – none), failing first, then reviews asked of you; N rows each"
     cmds:
-      - echo "== yours, checks failing"
-      - gh search prs --author @me --state open --checks failure --sort updated --limit 30
-      - echo; echo "== yours, all open"
-      - gh search prs --author @me --state open --sort updated --limit {{.N | default "30"}}
-      - echo; echo "== review requested"
-      - gh search prs --review-requested @me --state open --sort updated --limit 30
+      - |
+        COLOR={{.COLOR | default "1"}}
+        if [ "$COLOR" = 0 ]; then R=; Y=; G=; D=; B=; Z=;
+        else R=$(printf '\033[31m'); Y=$(printf '\033[33m'); G=$(printf '\033[32m'); D=$(printf '\033[2m'); B=$(printf '\033[1m'); Z=$(printf '\033[0m'); fi
+        F='url,repository,number,title,updatedAt,isDraft'
+        n={{.N | default "40"}}
+        a=$(gh search prs --author @me --state open --sort updated --limit "$n" --json "$F")
+        f=$(gh search prs --author @me --state open --checks failure --limit "$n" --json url)
+        p=$(gh search prs --author @me --state open --checks pending --limit "$n" --json url)
+        g=$(gh search prs --author @me --state open --checks success --limit "$n" --json url)
+        v=$(gh search prs --review-requested @me --state open --sort updated --limit "$n" --json "$F")
+        table='def age: ((now - (.updatedAt | fromdateiso8601)) / 86400 | floor) as $d | if $d < 1 then "today" elif $d == 1 then "1 day" else "\($d) days" end;
+          def row($g): "  \($g)  \(.repository.nameWithOwner | .[0:34] | . + (" " * (34 - length)))  #\(.number | tostring | . + (" " * (5 - length)))  \(if .isDraft then "draft " else "      " end)\(.title | .[0:58] | . + (" " * (58 - length)))  \($D)\(age)\($Z)";'
+        echo "${B}yours${Z}  ${R}✗ failing${Z}  ${Y}… running${Z}  ${G}✓ passing${Z}  ${D}– no checks${Z}"
+        echo "$a" | jq -r --argjson f "$f" --argjson p "$p" --argjson g "$g" --arg R "$R" --arg Y "$Y" --arg G "$G" --arg D "$D" --arg Z "$Z" "$table"'
+          ($f | map(.url)) as $fu | ($p | map(.url)) as $pu | ($g | map(.url)) as $gu
+          | map(. + {k: (if (.url | IN($fu[])) then 0 elif (.url | IN($pu[])) then 1 elif (.url | IN($gu[])) then 3 else 2 end)})
+          | sort_by(.k) | .[]
+          | row(if .k == 0 then "\($R)✗\($Z)" elif .k == 1 then "\($Y)…\($Z)" elif .k == 3 then "\($G)✓\($Z)" else "\($D)–\($Z)" end)'
+        echo; echo "${B}review requested${Z}"
+        echo "$v" | jq -r --arg D "$D" --arg Z "$Z" "$table"'.[] | row("◆")'
 
   runs:
     desc: "Recent failed workflow runs in REPO (default: the repo you are in)"
