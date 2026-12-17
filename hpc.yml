@@ -19,13 +19,13 @@ vars:
 
 tasks:
   default:
-    desc: "Overview: your jobs, GPU nodes and who is on them, your quota"
+    desc: "Overview: your jobs with context, GPU nodes and who is on them, your quota"
     requires: {vars: [HPC_HOST]}
     cmds:
+      - task: jobs
       - |
         ssh {{.HPC}} bash -s <<'SH'
         {{.GPUP}}
-        echo "== your jobs"; squeue --me -o "{{.JOBFMT}}"
         echo; echo "== GPU nodes ($P)"
         for n in $(sinfo -h -N -p "$P" -o "%N" | sort -u); do
           scontrol show node $n | awk -v n=$n '/ State=/{s=$1} /CfgTRES/{c=$1} /AllocTRES/{a=$1} END{print n, s, c, a}'
@@ -183,11 +183,11 @@ tasks:
       - ssh -t {{.HPC}} 'srun --jobid {{.JOB}} --overlap --pty nvidia-smi'
 
   watch:
-    desc: "Refresh the overview every EVERY seconds (default 60); Ctrl-C to stop"
+    desc: "Live dashboard: your job context and the usage graphs, refreshed every EVERY seconds (default 30); Ctrl-C to stop. hpc:top is the turm view of your jobs and logs"
     requires: {vars: [HPC_HOST]}
     interactive: true
     cmds:
-      - while true; do clear; date; task -g hpc; sleep {{.EVERY | default "60"}}; done
+      - while true; do clear; task -g hpc:jobs; task -g hpc:usage; sleep {{.EVERY | default "30"}}; done
 
   cancel:
     desc: "Cancel your job JOB=id (asks first)"

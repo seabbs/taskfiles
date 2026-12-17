@@ -55,7 +55,7 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 
 | Task | What it does |
 |---|---|
-| `task -g hpc` | Overview: your jobs, GPU nodes and who is on them, your quota |
+| `task -g hpc` | Overview: your jobs with context, GPU nodes and who is on them, your quota |
 | `task -g hpc:push [SRC=. DEST=name]` | Copy a local folder to the cluster (default: here to `~/<its name>`), skipping gitignored files and `.git` (`GIT=1` keeps it); `DRY=1` lists; `DELETE=1` mirrors, after asking |
 | `task -g hpc:pull SRC=path [DEST=.]` | Copy a file or folder from the cluster (path relative to home) to here; `DRY=1` lists |
 | `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), why jobs wait, a timeline of when jobs run or are due to start, and your CPU- and GPU-hours by day. Settings `HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0` |
@@ -70,7 +70,7 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | `task -g hpc:job JOB=id` | One job in detail, with efficiency (`seff`) |
 | `task -g hpc:log JOB=id N=40` | Tail a job's output |
 | `task -g hpc:gpu-use JOB=id` | `nvidia-smi` inside your running job |
-| `task -g hpc:watch EVERY=60` | Refresh the overview |
+| `task -g hpc:watch EVERY=30` | Live dashboard: your job context and the usage graphs, refreshed (turm is `hpc:top`) |
 | `task -g hpc:cancel JOB=id` | Cancel your job, after asking |
 | `task -g hpc:ssh` | A shell on the login node |
 
