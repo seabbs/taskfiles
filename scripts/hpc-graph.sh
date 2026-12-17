@@ -43,7 +43,8 @@ s_gpu() {
   P=${HPC_GPU_PARTITIONS:-}
   [ -n "$P" ] || P=$(sinfo -h -o "%P %G" | awk '$2 ~ /gpu/ {sub(/\*$/, "", $1); print $1}' | sort -u | paste -sd, -)
   if [ -n "$P" ]; then
-    sec "GPU nodes" "partitions $P"
+    local W=$(( W > 18 ? W - 10 : 8 ))
+  sec "GPU nodes" "partitions $P"
     for n in $(sinfo -h -N -p "$P" -o "%N" | sort -u); do
       scontrol show node "$n" | tr ' ' '\n' | awk $AV -v W="$W" -v n="$n" -F= "$LIB"'
         $1=="State"{s=$2} $1=="CPUAlloc"{ca=$2} $1=="CPUTot"{ct=$2}
@@ -161,7 +162,7 @@ s_hours() {
     list="$list $(date -d "$i days ago" +%F 2>/dev/null || date -v-"$i"d +%F)"
   done
   sacct -X -n -P -u "$ME" -S "now-${DAYS}days" -o Start,ElapsedRaw,AllocCPUS,AllocTRES 2>/dev/null \
-    | awk -F'|' $AV -v W="$W" -v list="$list" "$LIB"'
+    | awk -F'|' $AV -v W="$W" -v compact="${COMPACT:-0}" -v list="$list" "$LIB"'
   function chart(title, h, col, unit,  i, mx, tot) {
     for (i = 1; i <= n; i++) { if (h[d[i]] > mx) mx = h[d[i]]; tot += h[d[i]] }
     if (!mx) return
@@ -175,8 +176,17 @@ s_hours() {
     if (match($4, /gres\/gpu[^=,]*=[0-9]+/)) { g = substr($4, RSTART, RLENGTH); sub(/.*=/, "", g); gp[k] += hrs * g }
   }
   END { n = split(list, d, " ")
-    chart("CPU-hours", c, C, "CPU-hours")
     for (i = 1; i <= n; i++) if (gp[d[i]]) any = 1
+    if (compact && any) {
+      for (i = 1; i <= n; i++) { if (c[d[i]] > mc) mc = c[d[i]]; if (gp[d[i]] > mg) mg = gp[d[i]]; tc += c[d[i]]; tg += gp[d[i]] }
+      bw = int((W - 8) / 2); if (bw < 6) bw = 6
+      printf "  %s", rep(11, " ")
+      printf "%sCPU-hours%s%s%sGPU-hours%s\n", B, Z, rep(bw - 1, " "), B, Z
+      for (i = 1; i <= n; i++)
+        printf "  %s %s %s%5.0f%s  %s %s%4.0f%s\n", d[i], bar(mc ? c[d[i]] / mc : 0, bw, C), D, c[d[i]], Z, bar(mg ? gp[d[i]] / mg : 0, bw, Y), D, gp[d[i]], Z
+      exit
+    }
+    chart("CPU-hours", c, C, "CPU-hours")
     if (any) { print ""; chart("GPU-hours", gp, Y, "GPU-hours") }
     else print "\n  " D "no GPU jobs in this period" Z
     if (!tot_c(c)) print "  " D "no jobs in this period" Z }
@@ -185,25 +195,30 @@ s_hours() {
 
 
 # ---- Layout --------------------------------------------------------------
-# Wide terminals (COLS, from the caller) get two columns and a full-width
-# timeline. Narrow ones get one stacked column.
+# COLS (the caller's terminal width) picks one, two or three columns, with the
+# timeline full width underneath. Narrow terminals get one stacked column.
 COLS=${COLS:-80}
 WT=$W
-if [ "$COLS" -ge 140 ]; then
-  Wc=$(( (COLS - 3) / 2 )); W=$(( Wc - 46 ))
-  [ "$W" -gt 44 ] && W=44; [ "$W" -lt 20 ] && W=20
+if [ "$COLS" -ge 110 ]; then
+  nc=2; [ "$COLS" -ge 200 ] && nc=3; COMPACT=1
+  Wc=$(( (COLS - 3 * (nc - 1)) / nc )); W=$(( Wc - 40 ))
+  [ "$W" -gt 44 ] && W=44; [ "$W" -lt 12 ] && W=12
   WT=$(( (COLS - 44) / 4 * 4 )); [ "$WT" -gt 120 ] && WT=120
   T=$(mktemp -d "${TMPDIR:-/tmp}/hpcg.XXXXXX"); trap 'rm -rf "$T"' EXIT
-  { s_part; s_gpu; s_hours; } >"$T/l"
-  { s_users; s_why; } >"$T/r"
+  if [ "$nc" = 3 ]; then
+    { s_part; s_gpu; s_why; } >"$T/1"; { s_users; } >"$T/2"; { s_hours; } >"$T/3"
+  else
+    { s_part; s_gpu; s_hours; } >"$T/1"; { s_users; s_why; } >"$T/2"
+  fi
   LC_ALL=C awk -v Wc="$Wc" -v D="$D" -v Z="$Z" '
     function vis(s) { gsub(/\033\[[0-9;]*m/, "", s); gsub(/[\200-\277]/, "", s); return length(s) }
     FNR == 1 { f++ }
     { L[f, FNR] = $0; if (FNR > n) n = FNR }
-    END { for (i = 1; i <= n; i++) {
-      a = L[1, i]; pad = Wc - vis(a); sp = ""
-      for (j = 0; j < pad; j++) sp = sp " "
-      printf "%s%s %s│%s %s\n", a, sp, D, Z, L[2, i] } }' "$T/l" "$T/r"
+    END { for (i = 1; i <= n; i++) { out = ""
+      for (c = 1; c <= f; c++) { a = L[c, i]
+        if (c < f) { pad = Wc - vis(a); sp = ""; for (j = 0; j < pad; j++) sp = sp " "
+          out = out a sp " " D "│" Z " " } else out = out a }
+      print out } }' "$T"/[123]
   s_time
 else
   s_part; s_gpu; s_users; s_why; s_time; s_hours
