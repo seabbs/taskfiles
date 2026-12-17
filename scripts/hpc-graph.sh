@@ -28,7 +28,6 @@ function bar(f, w, col,  n) {
 }
 '
 
-printf '%s%s%s  %s%s%s\n' "$B" "Slurm usage" "$Z" "$D" "$(date '+%a %d %b %H:%M')" "$Z"
 
 # ---- CPUs by partition ---------------------------------------------------
 s_part() {
@@ -198,12 +197,17 @@ s_hours() {
 # COLS (the caller's terminal width) picks one, two or three columns, with the
 # timeline full width underneath. Narrow terminals get one stacked column.
 COLS=${COLS:-80}
-WT=$W
+WT=$(( (COLS - 44) / 4 * 4 )); [ "$WT" -gt 120 ] && WT=120; [ "$WT" -lt 24 ] && WT=24
+if [ "${PART:-usage}" = timeline ]; then
+  printf '%s%s%s  %s%s%s\n' "$B" "Slurm timeline" "$Z" "$D" "$(date '+%a %d %b %H:%M')" "$Z"
+  s_time
+  exit 0
+fi
+printf '%s%s%s  %s%s%s\n' "$B" "Slurm usage" "$Z" "$D" "$(date '+%a %d %b %H:%M')" "$Z"
 if [ "$COLS" -ge 110 ]; then
   nc=2; [ "$COLS" -ge 200 ] && nc=3; COMPACT=1
   Wc=$(( (COLS - 3 * (nc - 1)) / nc )); W=$(( Wc - 40 ))
   [ "$W" -gt 44 ] && W=44; [ "$W" -lt 12 ] && W=12
-  WT=$(( (COLS - 44) / 4 * 4 )); [ "$WT" -gt 120 ] && WT=120
   T=$(mktemp -d "${TMPDIR:-/tmp}/hpcg.XXXXXX"); trap 'rm -rf "$T"' EXIT
   if [ "$nc" = 3 ]; then
     { s_part; s_gpu; s_why; } >"$T/1"; { s_users; } >"$T/2"; { s_hours; } >"$T/3"
@@ -219,7 +223,6 @@ if [ "$COLS" -ge 110 ]; then
         if (c < f) { pad = Wc - vis(a); sp = ""; for (j = 0; j < pad; j++) sp = sp " "
           out = out a sp " " D "│" Z " " } else out = out a }
       print out } }' "$T"/[123]
-  s_time
 else
-  s_part; s_gpu; s_users; s_why; s_time; s_hours
+  s_part; s_gpu; s_users; s_why; s_hours
 fi

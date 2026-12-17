@@ -58,7 +58,8 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | `task -g hpc` | Overview: your jobs with context, GPU nodes and who is on them, your quota |
 | `task -g hpc:push [SRC=. DEST=name]` | Copy a local folder to the cluster (default: here to `~/<its name>`), skipping gitignored files and `.git` (`GIT=1` keeps it); `DRY=1` lists; `DELETE=1` mirrors, after asking |
 | `task -g hpc:pull SRC=path [DEST=.]` | Copy a file or folder from the cluster (path relative to home) to here; `DRY=1` lists |
-| `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), why jobs wait, a timeline of when jobs run or are due to start, and your CPU- and GPU-hours by day. Settings `HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0` |
+| `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), why jobs wait, and your CPU- and GPU-hours by day. Settings `HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0` |
+| `task -g hpc:timeline HOURS=24 N=25` | When jobs run or are due to start: yours and the largest others, one bar per job, full terminal width |
 | `task -g hpc:usage-text N=10` | The same facts as plain text, with memory and node states |
 | `task -g hpc:top` | Live view of your jobs and their logs: [turm](https://github.com/karimknaebel/turm) if installed on the login node (`ALL=1` for everyone's jobs, whose logs you cannot read; refresh every `EVERY`, default 10 s; args after `--` go to turm), else `hpc:usage` on a loop |
 | `task -g hpc:jobs` | Your jobs with context: name, time used of limit, working folder, script, notes, why pending ones wait (`ALL=1` for everyone's); start estimates |
