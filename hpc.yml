@@ -6,6 +6,9 @@ version: "3"
 
 vars:
   HPC: "{{.HPC_HOST}}"
+  # Terminal width, read from the terminal device (tput cannot inside Task).
+  TERMCOLS:
+    sh: "{ stty size </dev/tty; } 2>/dev/null | cut -d' ' -f2"
   JOBFMT: "%.10i %.9P %.28j %.2t %.10M %.10l %.4C %.7m %.12b %R"
   ALLFMT: "%.10i %.9P %.12u %.24j %.2t %.10M %.12b %R"
   # rsync with gitignore filters; GNU rsync 3.1+ (macOS: brew install rsync).
@@ -57,18 +60,25 @@ tasks:
       - '{{.RSYNC}} {{.HPC}}:"{{.SRC}}" "{{.DEST | default "."}}"'
 
   usage:
-    desc: "Usage as graphs: CPU and GPU bars, running v queued CPUs by user, why jobs wait, your CPU- and GPU-hours by day (hpc:timeline has the schedule) (HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0; COLS= overrides the detected terminal width, one to three columns by width)"
+    desc: "Usage as graphs: CPU and GPU bars, running v queued CPUs by user, why jobs wait, (hpc:timeline has the schedule, hpc:hours your own hours) (HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0; COLS= overrides the detected terminal width, one to three columns by width)"
     requires: {vars: [HPC_HOST]}
     cmds:
       - |
-        ssh {{.HPC}} "HOURS={{.HOURS | default "24"}} N={{.N | default "12"}} DAYS={{.DAYS | default "7"}} WIDTH={{.WIDTH | default "40"}} COLOR={{.COLOR | default "1"}} COLS={{.COLS | default "$(tput cols 2>/dev/null || echo 80)"}} HPC_GPU_PARTITIONS='{{.HPC_GPU_PARTITIONS}}' bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
+        ssh {{.HPC}} "HOURS={{.HOURS | default "24"}} N={{.N | default "12"}} DAYS={{.DAYS | default "7"}} WIDTH={{.WIDTH | default "40"}} COLOR={{.COLOR | default "1"}} COLS={{.COLS | default .TERMCOLS | default "80"}} HPC_GPU_PARTITIONS='{{.HPC_GPU_PARTITIONS}}' bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
 
   timeline:
     desc: "When jobs run or are due to start, as a timeline: yours and the largest others (HOURS=24 N=25 COLOR=0; full width, COLS= overrides)"
     requires: {vars: [HPC_HOST]}
     cmds:
       - |
-        ssh {{.HPC}} "PART=timeline HOURS={{.HOURS | default "24"}} N={{.N | default "25"}} COLOR={{.COLOR | default "1"}} COLS={{.COLS | default "$(tput cols 2>/dev/null || echo 80)"}} bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
+        ssh {{.HPC}} "PART=timeline HOURS={{.HOURS | default "24"}} N={{.N | default "25"}} COLOR={{.COLOR | default "1"}} COLS={{.COLS | default .TERMCOLS | default "80"}} bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
+
+  hours:
+    desc: "Your CPU- and GPU-hours by the day each job started (DAYS=14 COLOR=0; side by side when wide)"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - |
+        ssh {{.HPC}} "PART=hours DAYS={{.DAYS | default "14"}} COLOR={{.COLOR | default "1"}} COLS={{.COLS | default .TERMCOLS | default "80"}} bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
 
   usage-text:
     desc: "Plain-text cluster-wide use: CPUs and memory per partition, GPUs per node, jobs per user, why jobs wait"
@@ -188,13 +198,6 @@ tasks:
     interactive: true
     cmds:
       - ssh -t {{.HPC}} 'srun --jobid {{.JOB}} --overlap --pty nvidia-smi'
-
-  watch:
-    desc: "Live dashboard: your job context and the usage graphs, refreshed every EVERY seconds (default 30); Ctrl-C to stop. hpc:top is the turm view of your jobs and logs"
-    requires: {vars: [HPC_HOST]}
-    interactive: true
-    cmds:
-      - while true; do clear; task -g hpc:jobs; task -g hpc:usage; sleep {{.EVERY | default "30"}}; done
 
   cancel:
     desc: "Cancel your job JOB=id (asks first)"

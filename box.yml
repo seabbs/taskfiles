@@ -176,13 +176,6 @@ tasks:
         {{if .S}}ssh -t {{.BOX}} tmux attach -t {{.S}}
         {{else}}ssh {{.SSH_OPTS}} {{.BOX}} tmux ls{{end}}
 
-  watch:
-    desc: "Refresh the box overview every EVERY seconds (default 60); Ctrl-C to stop"
-    cmds:
-      - >-
-        while true; do clear; task -g box BOX={{.BOX}};
-        sleep {{.EVERY | default "60"}}; done
-
   btop:
     desc: "btop on BOX (or here): interactive CPU, memory, disk and process view"
     interactive: true

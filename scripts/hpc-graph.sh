@@ -203,16 +203,22 @@ if [ "${PART:-usage}" = timeline ]; then
   s_time
   exit 0
 fi
+if [ "${PART:-usage}" = hours ]; then
+  printf '%s%s%s  %s%s%s\n' "$B" "Slurm hours" "$Z" "$D" "$(date '+%a %d %b %H:%M')" "$Z"
+  if [ "$COLS" -ge 100 ]; then COMPACT=1; W=60; fi
+  s_hours
+  exit 0
+fi
 printf '%s%s%s  %s%s%s\n' "$B" "Slurm usage" "$Z" "$D" "$(date '+%a %d %b %H:%M')" "$Z"
 if [ "$COLS" -ge 110 ]; then
-  nc=2; [ "$COLS" -ge 200 ] && nc=3; COMPACT=1
+  nc=2; [ "$COLS" -ge 200 ] && nc=3
   Wc=$(( (COLS - 3 * (nc - 1)) / nc )); W=$(( Wc - 40 ))
   [ "$W" -gt 44 ] && W=44; [ "$W" -lt 12 ] && W=12
   T=$(mktemp -d "${TMPDIR:-/tmp}/hpcg.XXXXXX"); trap 'rm -rf "$T"' EXIT
   if [ "$nc" = 3 ]; then
-    { s_part; s_gpu; s_why; } >"$T/1"; { s_users; } >"$T/2"; { s_hours; } >"$T/3"
+    { s_part; s_gpu; } >"$T/1"; { s_users; } >"$T/2"; { s_why; } >"$T/3"
   else
-    { s_part; s_gpu; s_hours; } >"$T/1"; { s_users; s_why; } >"$T/2"
+    { s_part; s_gpu; } >"$T/1"; { s_users; s_why; } >"$T/2"
   fi
   LC_ALL=C awk -v Wc="$Wc" -v D="$D" -v Z="$Z" '
     function vis(s) { gsub(/\033\[[0-9;]*m/, "", s); gsub(/[\200-\277]/, "", s); return length(s) }
@@ -224,5 +230,5 @@ if [ "$COLS" -ge 110 ]; then
           out = out a sp " " D "│" Z " " } else out = out a }
       print out } }' "$T"/[123]
 else
-  s_part; s_gpu; s_users; s_why; s_hours
+  s_part; s_gpu; s_users; s_why
 fi

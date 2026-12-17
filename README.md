@@ -37,7 +37,8 @@ Settings live in `~/.config/taskfiles/env` (or the environment), so nothing pers
 
 | Area | Tasks |
 |---|---|
-| Any machine | `box` (overview), `box:top`, `box:gpu`, `box:disk DIR=`, `box:caches`, `box:prune` (asks first), `box:ports`, `box:attach S=`, `box:watch`, `box:btop`, `box:nvtop` |
+| Any task, live | `watch` repeats any task in place: `task -g watch EVERY=30 -- hpc:usage`; the shell shorthands take `WATCH=30` instead |
+| Any machine | `box` (overview), `box:top`, `box:gpu`, `box:disk DIR=`, `box:caches`, `box:prune` (asks first), `box:ports`, `box:attach S=`, `box:btop`, `box:nvtop` |
 | GitHub | `gh:prs` (one table: yours with check status, failing first; reviews asked of you), `gh:runs`, `gh:dash` (the gh-dash extension) |
 | Git | `git:worktrees` and `git:dirty` (by org, ● uncommitted, ↑ unpushed), `git:prune` (asks first), `git:ui` (lazygit here) |
 | SSH | `ssh:check HOST=`, `ssh:key HOST= GATEWAY=` (asks first) |
@@ -58,7 +59,8 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | `task -g hpc` | Overview: your jobs with context, GPU nodes and who is on them, your quota |
 | `task -g hpc:push [SRC=. DEST=name]` | Copy a local folder to the cluster (default: here to `~/<its name>`), skipping gitignored files and `.git` (`GIT=1` keeps it); `DRY=1` lists; `DELETE=1` mirrors, after asking |
 | `task -g hpc:pull SRC=path [DEST=.]` | Copy a file or folder from the cluster (path relative to home) to here; `DRY=1` lists |
-| `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), why jobs wait, and your CPU- and GPU-hours by day. Settings `HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0` |
+| `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), and why jobs wait, in one to three columns by terminal width. Settings `N=12 WIDTH=40 COLOR=0` |
+| `task -g hpc:hours DAYS=14` | Your CPU- and GPU-hours by the day each job started, side by side when wide |
 | `task -g hpc:timeline HOURS=24 N=25` | When jobs run or are due to start: yours and the largest others, one bar per job, full terminal width |
 | `task -g hpc:usage-text N=10` | The same facts as plain text, with memory and node states |
 | `task -g hpc:top` | Live view of your jobs and their logs: [turm](https://github.com/karimknaebel/turm) if installed on the login node (`ALL=1` for everyone's jobs, whose logs you cannot read; refresh every `EVERY`, default 10 s; args after `--` go to turm), else `hpc:usage` on a loop |
@@ -71,7 +73,6 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | `task -g hpc:job JOB=id` | One job in detail, with efficiency (`seff`) |
 | `task -g hpc:log JOB=id N=40` | Tail a job's output |
 | `task -g hpc:gpu-use JOB=id` | `nvidia-smi` inside your running job |
-| `task -g hpc:watch EVERY=30` | Live dashboard: your job context and the usage graphs, refreshed (turm is `hpc:top`) |
 | `task -g hpc:cancel JOB=id` | Cancel your job, after asking |
 | `task -g hpc:ssh` | A shell on the login node |
 
