@@ -1,3 +1,6 @@
+BEGIN { if (ENVIRON["COLOR"] != "0") {
+  G = "\033[32m"; Y = "\033[33m"; R = "\033[31m"; D = "\033[2m"
+  C = "\033[1;36m"; B = "\033[1m"; Z = "\033[0m" } }
 function rep(n, ch,  s, i) { s = ""; for (i = 0; i < n; i++) s = s ch; return s }
 function lcol(f) { return f >= 0.85 ? R : (f >= 0.6 ? Y : G) }
 function bar(f, w, col,  n) {

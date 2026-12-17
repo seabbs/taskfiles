@@ -57,11 +57,11 @@ tasks:
       - '{{.RSYNC}} {{.HPC}}:"{{.SRC}}" "{{.DEST | default "."}}"'
 
   usage:
-    desc: "Usage as graphs: CPU and GPU bars, running v queued CPUs by user, why jobs wait, a timeline of when jobs run or are due to start, your CPU- and GPU-hours by day (HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0 to turn colour off)"
+    desc: "Usage as graphs: CPU and GPU bars, running v queued CPUs by user, why jobs wait, a timeline of when jobs run or are due to start, your CPU- and GPU-hours by day (HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0; COLS= overrides the detected terminal width, two columns from 140)"
     requires: {vars: [HPC_HOST]}
     cmds:
       - |
-        ssh {{.HPC}} "HOURS={{.HOURS | default "24"}} N={{.N | default "12"}} DAYS={{.DAYS | default "7"}} WIDTH={{.WIDTH | default "40"}} COLOR={{.COLOR | default "1"}} HPC_GPU_PARTITIONS='{{.HPC_GPU_PARTITIONS}}' bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
+        ssh {{.HPC}} "HOURS={{.HOURS | default "24"}} N={{.N | default "12"}} DAYS={{.DAYS | default "7"}} WIDTH={{.WIDTH | default "40"}} COLOR={{.COLOR | default "1"}} COLS={{.COLS | default "$(tput cols 2>/dev/null || echo 80)"}} HPC_GPU_PARTITIONS='{{.HPC_GPU_PARTITIONS}}' bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
 
   usage-text:
     desc: "Plain-text cluster-wide use: CPUs and memory per partition, GPUs per node, jobs per user, why jobs wait"
