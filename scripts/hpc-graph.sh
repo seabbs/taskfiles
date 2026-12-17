@@ -142,16 +142,30 @@ END {
 }' | sort -t"$(printf '\t')" -k1,1 | cut -f2-
 printf '  %sBars stop at the time limit, so jobs usually end sooner.  ▶ runs past the window.%s\n' "$D" "$Z"
 
-# ---- Your CPU-hours by day -----------------------------------------------
-sec "Your CPU-hours, last ${DAYS} days" "$ME, by the day each job started"
+# ---- Your CPU and GPU hours by day ---------------------------------------
+sec "Your hours, last ${DAYS} days" "$ME, by the day each job started"
 list=""
 for i in $(seq $((DAYS - 1)) -1 0); do
   list="$list $(date -d "$i days ago" +%F 2>/dev/null || date -v-"$i"d +%F)"
 done
-sacct -X -n -P -u "$ME" -S "now-${DAYS}days" -o Start,ElapsedRaw,AllocCPUS 2>/dev/null \
+sacct -X -n -P -u "$ME" -S "now-${DAYS}days" -o Start,ElapsedRaw,AllocCPUS,AllocTRES 2>/dev/null \
   | awk -F'|' $AV -v W="$W" -v list="$list" "$LIB"'
-NF >= 3 && $1 !~ /Unknown/ { h[substr($1, 1, 10)] += $2 * $3 / 3600 }
+function chart(title, h, col, unit,  i, mx, tot) {
+  for (i = 1; i <= n; i++) { if (h[d[i]] > mx) mx = h[d[i]]; tot += h[d[i]] }
+  if (!mx) return
+  printf "  %s%s%s  %s%.0f %s in total%s\n", B, title, Z, D, tot, unit, Z
+  for (i = 1; i <= n; i++)
+    printf "  %s %s %s%.0f%s\n", d[i], bar(h[d[i]] / mx, W, col), D, h[d[i]], Z
+}
+NF >= 3 && $1 !~ /Unknown/ {
+  k = substr($1, 1, 10); hrs = $2 / 3600
+  c[k] += hrs * $3
+  if (match($4, /gres\/gpu[^=,]*=[0-9]+/)) { g = substr($4, RSTART, RLENGTH); sub(/.*=/, "", g); gp[k] += hrs * g }
+}
 END { n = split(list, d, " ")
-  for (i = 1; i <= n; i++) if (h[d[i]] > mx) mx = h[d[i]]
-  if (!mx) { print "  " D "no jobs in this period" Z; exit }
-  for (i = 1; i <= n; i++) printf "  %s %s %s%.0f%s\n", d[i], bar(h[d[i]] / mx, W, C), D, h[d[i]], Z }'
+  chart("CPU-hours", c, C, "CPU-hours")
+  for (i = 1; i <= n; i++) if (gp[d[i]]) any = 1
+  if (any) { print ""; chart("GPU-hours", gp, Y, "GPU-hours") }
+  else print "\n  " D "no GPU jobs in this period" Z
+  if (!tot_c(c)) print "  " D "no jobs in this period" Z }
+function tot_c(h,  i, t) { for (i = 1; i <= n; i++) t += h[d[i]]; return t }'

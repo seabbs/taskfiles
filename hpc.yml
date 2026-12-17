@@ -57,7 +57,7 @@ tasks:
       - '{{.RSYNC}} {{.HPC}}:"{{.SRC}}" "{{.DEST | default "."}}"'
 
   usage:
-    desc: "Usage as graphs: CPU and GPU bars, running v queued CPUs by user, why jobs wait, a timeline of when jobs run or are due to start, your CPU-hours by day (HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0 to turn colour off)"
+    desc: "Usage as graphs: CPU and GPU bars, running v queued CPUs by user, why jobs wait, a timeline of when jobs run or are due to start, your CPU- and GPU-hours by day (HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0 to turn colour off)"
     requires: {vars: [HPC_HOST]}
     cmds:
       - |
