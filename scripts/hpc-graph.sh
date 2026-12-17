@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Graphical Slurm usage. Runs on the login node: ssh host bash -s < this.
+# Plain bash and awk, so nothing needs installing on the cluster.
+# Settings (environment): HOURS timeline span (24), N other users and jobs
+# shown (12), DAYS history for your CPU-hours (7), WIDTH bar width (40,
+# multiple of 4), COLOR 1 for ANSI colour, ME user to highlight ($USER).
+set -u
+HOURS=${HOURS:-24}; N=${N:-12}; DAYS=${DAYS:-7}; W=${WIDTH:-40}
+COLOR=${COLOR:-1}; ME=${ME:-$USER}
+if [ "$COLOR" = 1 ]; then
+  B=$'\e[1m'; D=$'\e[2m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'
+  C=$'\e[1;36m'; Z=$'\e[0m'
+else
+  B=; D=; G=; Y=; R=; C=; Z=
+fi
+LABEL=38
+
+sec() { printf '\n%s%s%s  %s·  %s%s\n' "$B" "$1" "$Z" "$D" "$2" "$Z"; }
+AV="-v B=$B -v D=$D -v G=$G -v Y=$Y -v R=$R -v C=$C -v Z=$Z"
+
+# Shared awk helpers: coloured bar, load colour, repeated glyph.
+LIB='
+function rep(n, ch,  s, i) { s = ""; for (i = 0; i < n; i++) s = s ch; return s }
+function lcol(f) { return f >= 0.85 ? R : (f >= 0.6 ? Y : G) }
+function bar(f, w, col,  n) {
+  n = int(f * w + 0.5); if (n > w) n = w; if (n < 0) n = 0
+  return col rep(n, "█") Z D rep(w - n, "░") Z
+}
+'
+
+printf '%s%s%s  %s%s%s\n' "$B" "Slurm usage" "$Z" "$D" "$(date '+%a %d %b %H:%M')" "$Z"
+
+# ---- CPUs by partition ---------------------------------------------------
+sec "CPUs by partition" "█ in use  ░ free"
+sinfo -h -o "%P %C" | awk $AV -v W="$W" "$LIB"'
+{ p = $1; sub(/\*$/, "", p); split($2, c, "/"); t = c[4]; f = t ? c[1] / t : 0
+  printf "  %-12s %s %s%4.0f%%%s  %s%d / %d%s\n", p, bar(f, W, lcol(f)), lcol(f), f * 100, Z, D, c[1], t, Z }'
+
+# ---- GPU nodes -----------------------------------------------------------
+P=${HPC_GPU_PARTITIONS:-}
+[ -n "$P" ] || P=$(sinfo -h -o "%P %G" | awk '$2 ~ /gpu/ {sub(/\*$/, "", $1); print $1}' | sort -u | paste -sd, -)
+if [ -n "$P" ]; then
+  sec "GPU nodes" "partitions $P"
+  for n in $(sinfo -h -N -p "$P" -o "%N" | sort -u); do
+    scontrol show node "$n" | tr ' ' '\n' | awk $AV -v W="$W" -v n="$n" -F= "$LIB"'
+      $1=="State"{s=$2} $1=="CPUAlloc"{ca=$2} $1=="CPUTot"{ct=$2}
+      $1=="Gres"{g=$0; sub(/^Gres=/, "", g); sub(/\(.*/, "", g); sub(/.*:/, "", g)}
+      $1=="AllocTRES"{a=$0}
+      END{ga = match(a, /gres\/gpu[^=]*=[0-9]+/) ? substr(a, RSTART, RLENGTH) : "=0"; sub(/.*=/, "", ga)
+          f = g + 0 ? ga / g : 0; sc = (s ~ /DRAIN|DOWN|FAIL/) ? R : D
+          printf "  %-9s %s %s%d/%d GPUs%s  %s%-9s cpus %d/%d%s\n",
+            n, bar(f, W, lcol(f)), lcol(f), ga, g, Z, sc, s, ca, ct, Z}'
+  done
+fi
+
+# ---- Running versus queued, by user --------------------------------------
+sec "Running and queued, by user" "█ running CPUs  ▒ CPUs requested by pending jobs"
+squeue -h -t R,PD -o "%u|%t|%C" | awk -F'|' $AV -v W="$W" -v me="$ME" "$LIB"'
+$2 == "R" { rj[$1]++; rc[$1] += $3; trj++; trc += $3; seen[$1] = 1 }
+$2 == "PD" { pj[$1]++; pc[$1] += $3; tpj++; tpc += $3; seen[$1] = 1 }
+END {
+  printf "999999999\t  %srunning%s  %d jobs, %d CPUs      %spending%s  %d jobs, %d CPUs asked\n",
+    G, Z, trj, trc, Y, Z, tpj, tpc
+  for (u in seen) { t = rc[u] + pc[u]; if (t > mx) mx = t }
+  for (u in seen) {
+    n1 = int(rc[u] / mx * W + 0.5); n2 = int(pc[u] / mx * W + 0.5)
+    lab = (u == me) ? (C "▸ " sprintf("%-10.10s", u) Z) : ("  " sprintf("%-10.10s", u))
+    printf "%d\t%s %s%s%s%s%s%s%s  %s%d run, %d queued%s\n", rc[u] + pc[u], lab,
+      (u == me ? C : G), rep(n1, "█"), Z, Y, rep(n2, "▒"), Z, rep(W - n1 - n2, " "),
+      D, rj[u], pj[u], Z
+  }
+}' | sort -rn -t"$(printf '\t')" -k1,1 | head -n $((N + 1)) | cut -f2-
+
+# ---- Why jobs wait -------------------------------------------------------
+sec "Why pending jobs wait" "share of pending jobs"
+squeue -h -t PD -o "%r" | sort | uniq -c | sort -rn | head -n 6 | awk $AV -v W="$W" "$LIB"'
+{ c[NR] = $1; r[NR] = $2; t += $1 }
+END { if (!t) { print "  " D "nothing pending" Z; exit }
+  for (i = 1; i <= NR; i++) printf "  %-22s %s %s%d%s\n", r[i], bar(c[i] / t, W, Y), D, c[i], Z }'
+
+# ---- Timeline ------------------------------------------------------------
+sec "Timeline, next ${HOURS}h" "█ running to its time limit  ▒ pending, from its estimated start"
+# Axis above the rows, aligned to the bar column.
+awk -v W="$W" -v H="$HOURS" -v L="$LABEL" -v D="$D" -v Z="$Z" 'BEGIN {
+  seg = W / 4; pad = sprintf("%" (L + 3) "s", "")
+  ax = ""; for (i = 0; i < W; i++) ax = ax ((i % seg == 0) ? "┼" : "─")
+  fmt = "%-" seg "s"; lb = sprintf(fmt, "now")
+  for (q = 1; q < 4; q++) lb = lb sprintf(fmt, sprintf("+%gh", H * q / 4))
+  printf "%s%s%s%s\n%s%s%s%s\n", pad, D, ax, Z, pad, D, lb, Z }'
+squeue -h -t R,PD -o "%i|%u|%P|%C|%t|%S|%l|%L" | awk -F'|' $AV -v W="$W" -v H="$HOURS" \
+  -v me="$ME" -v N="$N" -v now="$(date +%Y-%m-%dT%H:%M:%S)" "$LIB"'
+function days(y, m, d,  era, yoe, doy, doe) {
+  if (m <= 2) y--
+  era = int(y / 400); yoe = y - era * 400
+  doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+  doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+  return era * 146097 + doe - 719468
+}
+function ep(ts,  a) {
+  if (split(ts, a, /[-T:]/) < 6) return -1
+  return days(a[1] + 0, a[2] + 0, a[3] + 0) * 86400 + a[4] * 3600 + a[5] * 60 + a[6]
+}
+function dur(t,  d, a, n) {
+  if (t == "UNLIMITED") return 1e9
+  if (t !~ /^[0-9]/) return -1
+  d = 0
+  if (index(t, "-")) { split(t, a, "-"); d = a[1]; t = a[2] }
+  n = split(t, a, ":")
+  if (n == 3) return d * 86400 + a[1] * 3600 + a[2] * 60 + a[3]
+  if (n == 2) return d * 86400 + a[1] * 60 + a[2]
+  return d * 86400 + a[1] * 60
+}
+BEGIN { T = H * 3600; n0 = ep(now) }
+{
+  if ($5 == "R") { s = 0; e = dur($8); if (e < 0) e = dur($7); if (e < 0) e = T }
+  else {
+    p = ep($6); if (p < 0) { unk++; next }
+    s = p - n0; if (s < 0) s = 0
+    if (s >= T) { late++; next }
+    l = dur($7); e = s + (l < 0 ? T : l)
+  }
+  k++; id[k] = $1; us[k] = $2; pa[k] = $3; cp[k] = $4; st[k] = $5; ss[k] = s; ee[k] = e
+}
+END {
+  for (i = 1; i <= k; i++) sel[i] = (us[i] == me)
+  for (r = 0; r < N; r++) {
+    best = 0; bc = -1
+    for (i = 1; i <= k; i++) if (!sel[i] && cp[i] + 0 > bc) { bc = cp[i] + 0; best = i }
+    if (best) sel[best] = 1
+  }
+  for (i = 1; i <= k; i++) if (sel[i]) {
+    a = int(ss[i] / T * W); b = int(ee[i] / T * W + 0.999)
+    over = (ee[i] > T); if (b > W) b = W; if (b <= a) b = a + 1
+    col = (us[i] == me) ? C : (st[i] == "R" ? G : Y); ch = (st[i] == "R") ? "█" : "▒"
+    lab = sprintf("%-9.9s %-8.8s %5dc  %-11.11s", us[i], pa[i], cp[i], id[i])
+    if (us[i] == me) lab = C lab Z
+    printf "%d%012d\t%s%s %s%s%s\n", (us[i] == me ? 0 : 1), ss[i],
+      (us[i] == me ? C "▸ " Z : "  "), lab,
+      rep(a, " ") col rep(b - a, ch) Z, rep(W - b, " "), (over ? D "▶" Z : " ")
+  }
+  printf "9\t  %sPending, not shown: %d start later than +%dh, %d have no start estimate yet%s\n", D, late + 0, H, unk + 0, Z
+}' | sort -t"$(printf '\t')" -k1,1 | cut -f2-
+printf '  %sBars stop at the time limit, so jobs usually end sooner.  ▶ runs past the window.%s\n' "$D" "$Z"
+
+# ---- Your CPU-hours by day -----------------------------------------------
+sec "Your CPU-hours, last ${DAYS} days" "$ME, by the day each job started"
+list=""
+for i in $(seq $((DAYS - 1)) -1 0); do
+  list="$list $(date -d "$i days ago" +%F 2>/dev/null || date -v-"$i"d +%F)"
+done
+sacct -X -n -P -u "$ME" -S "now-${DAYS}days" -o Start,ElapsedRaw,AllocCPUS 2>/dev/null \
+  | awk -F'|' $AV -v W="$W" -v list="$list" "$LIB"'
+NF >= 3 && $1 !~ /Unknown/ { h[substr($1, 1, 10)] += $2 * $3 / 3600 }
+END { n = split(list, d, " ")
+  for (i = 1; i <= n; i++) if (h[d[i]] > mx) mx = h[d[i]]
+  if (!mx) { print "  " D "no jobs in this period" Z; exit }
+  for (i = 1; i <= n; i++) printf "  %s %s %s%.0f%s\n", d[i], bar(h[d[i]] / mx, W, C), D, h[d[i]], Z }'

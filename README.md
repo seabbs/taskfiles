@@ -57,7 +57,8 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | `task -g hpc` | Overview: your jobs, GPU nodes and who is on them, your quota |
 | `task -g hpc:push [SRC=. DEST=name]` | Copy a local folder to the cluster (default: here to `~/<its name>`), skipping gitignored files and `.git` (`GIT=1` keeps it); `DRY=1` lists; `DELETE=1` mirrors, after asking |
 | `task -g hpc:pull SRC=path [DEST=.]` | Copy a file or folder from the cluster (path relative to home) to here; `DRY=1` lists |
-| `task -g hpc:usage N=10` | Cluster-wide use: CPUs per partition, GPU nodes, jobs and CPUs per user, why jobs wait |
+| `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), why jobs wait, a timeline of when jobs run or are due to start, and your CPU-hours by day. Settings `HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0` |
+| `task -g hpc:usage-text N=10` | The same facts as plain text, with memory and node states |
 | `task -g hpc:top` | Live view of your jobs and their logs: [turm](https://github.com/karimknaebel/turm) if installed on the login node (`ALL=1` for everyone's jobs, whose logs you cannot read; refresh every `EVERY`, default 10 s; args after `--` go to turm), else `hpc:usage` on a loop |
 | `task -g hpc:jobs` | Your jobs, why pending ones wait, start estimates |
 | `task -g hpc:gpus` | GPU partitions and every job on them |
@@ -81,5 +82,9 @@ cd "$(mktemp -d)" && curl -sSfLO "$u" && curl -sSfLO "$u.sha256" &&
   sha256sum -c "$f.sha256" && tar xzf "$f" &&
   install -Dm755 turm ~/.local/bin/turm
 ```
+
+Timeline bars for running jobs stop at the time limit, which is an upper bound.
+Pending jobs appear once Slurm has an estimated start, and Slurm gives none for some.
+`hpc:usage` needs only `bash` and `awk` on the cluster, and the script it sends is `scripts/hpc-graph.sh`.
 
 `nvidia-smi` on the login node shows nothing about compute nodes: use `hpc:gpu-use` on a job.
