@@ -96,20 +96,22 @@ tasks:
         SH
 
   top:
-    desc: "Live view of your jobs and their logs: turm on the login node if installed (ALL=1 for everyone's, logs then unreadable; EVERY=10 s; args after -- go to turm), else usage every EVERY s"
+    desc: "Live view of your jobs and their logs (INFO=1 for the job-context view instead of turm): turm on the login node if installed (ALL=1 for everyone's, logs then unreadable; EVERY=10 s; args after -- go to turm), else usage every EVERY s"
     requires: {vars: [HPC_HOST]}
     interactive: true
     cmds:
       - >-
-        if ssh {{.HPC}} 'command -v turm >/dev/null || test -x ~/.local/bin/turm';
+        if [ -z "{{.INFO}}" ] && ssh {{.HPC}} 'command -v turm >/dev/null || test -x ~/.local/bin/turm';
         then ssh -t {{.HPC}} 'PATH=$HOME/.local/bin:$PATH turm --slurm-refresh {{.EVERY | default "10"}} --file-refresh 5 {{if not .ALL}}--me {{end}}{{.CLI_ARGS}}';
-        else while true; do clear; task -g hpc:usage; sleep {{.EVERY | default "30"}}; done; fi
+        else while true; do clear; task -g hpc:jobs; task -g hpc:usage; sleep {{.EVERY | default "30"}}; done; fi
 
   jobs:
-    desc: "Your running and pending jobs (PD shows why it waits), with start estimates"
+    desc: "Your jobs with context: name, time used of limit, where and what each runs, notes (ALL=1 for everyone's), then start estimates for pending ones"
     requires: {vars: [HPC_HOST]}
     cmds:
-      - ssh {{.HPC}} 'squeue --me -o "{{.JOBFMT}}"; echo; squeue --me --start -t PD 2>/dev/null'
+      - |
+        ssh {{.HPC}} "COLOR={{.COLOR | default "1"}} ALL={{.ALL | default "0"}} bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-jobs.sh"
+        ssh {{.HPC}} 'echo; echo "pending start estimates"; squeue --me --start -t PD 2>/dev/null'
 
   gpus:
     desc: "GPU partitions: nodes, GPUs allocated, and every job on them"
