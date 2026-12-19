@@ -17,6 +17,18 @@ includes:
     flatten: true
 
 tasks:
+  watch:
+    desc: "Repeat any task on a screen that refreshes: task -g watch -- hpc:usage VAR=x (EVERY=30 seconds); Ctrl-C to stop"
+    interactive: true
+    cmds:
+      - |
+        while true; do
+          out=$(task -g {{.CLI_ARGS}} 2>&1)
+          clear; printf '%s\n' "$out"
+          printf '\n\033[2mtask -g {{.CLI_ARGS}}  ·  every {{.EVERY | default "30"}}s  ·  Ctrl-C to stop\033[0m\n'
+          sleep {{.EVERY | default "30"}}
+        done
+
   default:
     cmds:
       - task -g --list

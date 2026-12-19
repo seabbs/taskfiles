@@ -40,14 +40,16 @@ Settings live in `~/.config/taskfiles/env` (or the environment), so nothing pers
 
 | Area | Tasks |
 |---|---|
-| Any machine | `box` (overview), `box:top`, `box:gpu`, `box:disk DIR=`, `box:caches`, `box:prune` (asks first), `box:ports`, `box:attach S=`, `box:watch`, `box:btop`, `box:nvtop` |
-| GitHub | `gh:prs`, `gh:issues` (the sections of your gh-dash config, as text; built-in defaults without one), `gh:runs`, `gh:dash` (the gh-dash extension) |
-| Git | `git:worktrees`, `git:dirty`, `git:prune` (asks first), `git:ui` (lazygit here) |
+| Any task, live | `watch` repeats any task in place: `task -g watch EVERY=30 -- hpc:usage`; the shell shorthands take `WATCH=30` instead |
+| Any machine | `box` (overview), `box:top`, `box:gpu`, `box:disk DIR=`, `box:caches`, `box:prune` (asks first), `box:ports`, `box:attach S=`, `box:btop`, `box:nvtop` |
+| GitHub | `gh:prs`, `gh:issues` (the sections of your gh-dash config, as text; built-in defaults without one), `gh:status` (your open PRs in one table with check status, failing first), `gh:runs`, `gh:dash` (the gh-dash extension) |
+| Git | `git:worktrees` and `git:dirty` (by org, ● uncommitted, ↑ unpushed), `git:prune` (asks first), `git:ui` (lazygit here) |
 | SSH | `ssh:check HOST=`, `ssh:key HOST= GATEWAY=` (asks first) |
 | macOS | `awake HOURS=`, `awake:status`, `asleep` |
 | Slurm | see below |
 
 Everything is read-only unless it says it asks first; try `--dry` to see what a task would run.
+Overview tasks (`box`, `box:disk`, `box:caches`, `git:dirty`, `git:worktrees`, `gh:prs`, `hpc:usage`, `hpc:jobs`) draw bars and glyphs in colour. Set `COLOR=0` for plain text.
 
 ## HPC (Slurm)
 
@@ -57,21 +59,23 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 
 | Task | What it does |
 |---|---|
-| `task -g hpc` | Overview: your jobs, GPU nodes and who is on them, your quota |
+| `task -g hpc` | Overview: your jobs with context, GPU nodes and who is on them, your quota |
 | `task -g hpc:push [SRC=. DEST=name]` | Copy a local folder to the cluster (default: here to `~/<its name>`), skipping gitignored files and `.git` (`GIT=1` keeps it); `DRY=1` lists; `DELETE=1` mirrors, after asking |
 | `task -g hpc:pull SRC=path [DEST=.]` | Copy a file or folder from the cluster (path relative to home) to here; `DRY=1` lists |
-| `task -g hpc:usage N=10` | Cluster-wide use: CPUs per partition, GPU nodes, jobs and CPUs per user, why jobs wait |
+| `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), and why jobs wait, in one to three columns by terminal width. Settings `N=12 WIDTH=40 COLOR=0` |
+| `task -g hpc:hours DAYS=14` | Your CPU- and GPU-hours by the day each job started, side by side when wide |
+| `task -g hpc:timeline HOURS=24 N=25` | When jobs run or are due to start: yours and the largest others, one bar per job, full terminal width |
+| `task -g hpc:usage-text N=10` | The same facts as plain text, with memory and node states |
 | `task -g hpc:top` | Live view of your jobs and their logs: [turm](https://github.com/karimknaebel/turm) if installed on the login node (`ALL=1` for everyone's jobs, whose logs you cannot read; refresh every `EVERY`, default 10 s; args after `--` go to turm), else `hpc:usage` on a loop |
-| `task -g hpc:jobs` | Your jobs, why pending ones wait, start estimates |
+| `task -g hpc:jobs` | Your jobs with context: name, time used of limit, working folder, script, notes, why pending ones wait (`ALL=1` for everyone's); start estimates |
 | `task -g hpc:gpus` | GPU partitions and every job on them |
-| `task -g hpc:queue P=part` | Everyone's jobs, optionally one partition |
+| `task -g hpc:queue P=part` | Queue by partition with CPU and GPU kept apart (running v pending), then everyone's jobs; optionally one partition |
 | `task -g hpc:nodes` | Partitions, time limits, node states, GPUs |
 | `task -g hpc:access` | Your Slurm association and whether each partition accepts a test job |
 | `task -g hpc:history SINCE=date` | Your jobs since a date (default today) |
 | `task -g hpc:job JOB=id` | One job in detail, with efficiency (`seff`) |
 | `task -g hpc:log JOB=id N=40` | Tail a job's output |
 | `task -g hpc:gpu-use JOB=id` | `nvidia-smi` inside your running job |
-| `task -g hpc:watch EVERY=60` | Refresh the overview |
 | `task -g hpc:cancel JOB=id` | Cancel your job, after asking |
 | `task -g hpc:ssh` | A shell on the login node |
 
@@ -84,5 +88,9 @@ cd "$(mktemp -d)" && curl -sSfLO "$u" && curl -sSfLO "$u.sha256" &&
   sha256sum -c "$f.sha256" && tar xzf "$f" &&
   install -Dm755 turm ~/.local/bin/turm
 ```
+
+Timeline bars for running jobs stop at the time limit, which is an upper bound.
+Pending jobs appear once Slurm has an estimated start, and Slurm gives none for some.
+`hpc:usage` needs only `bash` and `awk` on the cluster, and the script it sends is `scripts/hpc-graph.sh`.
 
 `nvidia-smi` on the login node shows nothing about compute nodes: use `hpc:gpu-use` on a job.

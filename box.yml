@@ -12,28 +12,60 @@ vars:
   # Non-login ssh shells often miss user-installed tools (uv, juliaup).
   PATHFIX: 'export PATH="$HOME/.local/bin:$HOME/.juliaup/bin:$HOME/.cargo/bin:$PATH"'
 
+  # Bar helpers for awk; colour comes from COLOR in the environment.
+  BARS: |
+    BEGIN { if (ENVIRON["COLOR"] != "0") {
+      G = "\033[32m"; Y = "\033[33m"; R = "\033[31m"; D = "\033[2m"
+      C = "\033[1;36m"; B = "\033[1m"; Z = "\033[0m" } }
+    function rep(n, ch,  s, i) { s = ""; for (i = 0; i < n; i++) s = s ch; return s }
+    function lcol(f) { return f >= 0.85 ? R : (f >= 0.6 ? Y : G) }
+    function bar(f, w, col,  n) {
+      n = int(f * w + 0.5); if (n > w) n = w; if (n < 0) n = 0
+      return col rep(n, "█") Z D rep(w - n, "░") Z
+    }
+    function hum(k) {
+      if (k >= 1048576) return sprintf("%.1fG", k / 1048576)
+      if (k >= 1024) return sprintf("%.0fM", k / 1024)
+      return sprintf("%.0fK", k)
+    }
+
 tasks:
   default:
-    desc: "Box overview: load per core, memory, disk, GPUs, tmux sessions (BOX=host)"
+    desc: "Box overview with bars: load per core, memory, disk, GPUs, tmux sessions (BOX=host, COLOR=0 for plain)"
     cmds:
       - |
         {{.RUN}} <<'EOF'
         {{.PATHFIX}}
-        echo "== $(hostname)  $(date '+%F %H:%M')"
+        COLOR={{.COLOR | default "1"}}; export COLOR
+        BARS='{{.BARS}}'
+        # row LABEL NUM DEN TEXT: a coloured bar of NUM/DEN
+        row() { awk -v W=30 -v l="$1" -v n="$2" -v d="$3" -v t="$4" "$BARS"'BEGIN { f = d ? n / d : 0
+          printf "  %-9s %s %s%3.0f%%%s  %s%s%s\n", l, bar(f, W, lcol(f)), lcol(f), f * 100, Z, D, t, Z }'; }
+        echo "$(hostname)  $(date '+%a %d %b %H:%M')"
         cores=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
-        echo "$(uptime | sed 's/.*load/load/')  cores: $cores"
-        echo; echo "== memory"
-        free -h 2>/dev/null || {
-          sysctl -n hw.memsize | awk '{printf "total %.0fG\n", $1/2^30}'
-          memory_pressure 2>/dev/null | tail -n 1
-        }
-        echo; echo "== disk"; df -h "$HOME" / 2>/dev/null | uniq
-        echo; echo "== gpus"
+        load=$(uptime | sed 's/.*load average[s]*: *//' | awk -F'[ ,]+' '{print $1}')
+        echo; echo "  load, memory and disk"
+        row load "$load" "$cores" "$load on $cores cores"
+        if command -v free >/dev/null; then
+          set -- $(free -m | awk '/^Mem:/ {print $2 - $7, $2}')
+          row memory "$1" "$2" "$(($1 / 1024))G of $(($2 / 1024))G"
+        else
+          t=$(sysctl -n hw.memsize | awk '{print int($1 / 2^30)}')
+          fr=$(memory_pressure 2>/dev/null | awk '/free percentage/ {gsub("%", "", $NF); print $NF}')
+          row memory "$((100 - ${fr:-0}))" 100 "${t}G in total"
+        fi
+        set -- $(df -Pk "$HOME" | awk 'NR == 2 {print $3, $2}')
+        row disk "$1" "$2" "$(echo "$1" | awk '{printf "%.0fG", $1 / 1048576}') of $(echo "$2" | awk '{printf "%.0fG", $1 / 1048576}')"
         if command -v nvidia-smi >/dev/null; then
-          nvidia-smi --format=csv,noheader \
-            --query-gpu=index,name,utilization.gpu,memory.used,memory.total
-        else echo "none"; fi
-        echo; echo "== tmux"; tmux ls 2>/dev/null || echo "no server"
+          echo; echo "  gpus"
+          nvidia-smi --format=csv,noheader,nounits --query-gpu=index,utilization.gpu,memory.used,memory.total |
+          while IFS=, read -r i u mu mt; do
+            row "gpu$i" "$u" 100 "compute"
+            row "  mem" "$mu" "$mt" "$mu / $mt MiB"
+          done
+        fi
+        echo; echo "  tmux"
+        if tmux ls >/dev/null 2>&1; then tmux ls | sed 's/^/  /'; else echo "  no server"; fi
         EOF
 
   top:
@@ -62,20 +94,31 @@ tasks:
         EOF
 
   disk:
-    desc: "Biggest entries under DIR (default ~) on BOX; N=rows (default 15)"
+    desc: "Biggest entries under DIR (default ~) on BOX as bars; N=rows (default 15)"
     cmds:
       - |
         {{.RUN}} <<'EOF'
+        COLOR={{.COLOR | default "1"}}; export COLOR
+        BARS='{{.BARS}}'
         d={{.DIR | default "$HOME"}}
-        df -h "$d" | tail -n 1
-        echo; du -xsh "$d"/* "$d"/.[!.]* 2>/dev/null | sort -rh | head -n {{.N | default "15"}}
+        tot=$(df -Pk "$d" | awk 'NR == 2 {print $2}')
+        df -Pk "$d" | awk -v W=30 "$BARS"'NR == 2 { f = $3 / $2
+          printf "%s%s%s  %s %s%.0f%%%s  %s of %s\n", B, $6, Z, bar(f, W, lcol(f)), lcol(f), f * 100, Z, hum($3), hum($2) }'
+        echo
+        du -xsk "$d"/* "$d"/.[!.]* 2>/dev/null | sort -rn | head -n {{.N | default "15"}} |
+          awk -F'\t' -v W=30 -v tot="$tot" -v d="$d" "$BARS"'
+          { k[NR] = $1; p[NR] = $2 }
+          END { for (i = 1; i <= NR; i++) { q = p[i]; sub("^" d "/", "", q)
+            printf "  %6s  %s %s%4.1f%%%s  %s\n", hum(k[i]), bar(k[1] ? k[i] / k[1] : 0, W, C), D, 100 * k[i] / tot, Z, q } }'
         EOF
 
   caches:
-    desc: "Size of language and tool caches (Julia, uv, pip, npm, R, Hugging Face, ...) on BOX"
+    desc: "Size of language and tool caches (Julia, uv, pip, npm, R, Hugging Face, ...) on BOX, as bars"
     cmds:
       - |
         {{.RUN}} <<'EOF'
+        COLOR={{.COLOR | default "1"}}; export COLOR
+        BARS='{{.BARS}}'
         for p in \
           "$HOME/.julia/compiled" "$HOME/.julia/artifacts" "$HOME/.julia/packages" \
           "$HOME/.julia/registries" "$HOME/.julia/juliaup" \
@@ -85,8 +128,12 @@ tasks:
           "$HOME/Library/Caches/org.R-project.R" "$HOME/.local/share/renv" \
           "$HOME/.cargo/registry" "$HOME/Library/Caches/Homebrew" \
           {{.CACHE_PATHS}}; do
-          [ -e "$p" ] && du -sh "$p" 2>/dev/null
-        done | sort -rh
+          [ -e "$p" ] && du -sk "$p" 2>/dev/null
+        done | sort -rn | awk -F'\t' -v W=30 -v h="$HOME" "$BARS"'
+          { k[NR] = $1; p[NR] = $2; t += $1 }
+          END { for (i = 1; i <= NR; i++) { q = p[i]; if (index(q, h) == 1) q = "~" substr(q, length(h) + 1)
+            printf "  %6s  %s  %s\n", hum(k[i]), bar(k[i] / k[1], W, C), q }
+            if (NR) printf "\n  %s%s in %d caches%s\n", D, hum(t), NR, Z }'
         EOF
 
   prune:
@@ -128,13 +175,6 @@ tasks:
       - >-
         {{if .S}}ssh -t {{.BOX}} tmux attach -t {{.S}}
         {{else}}ssh {{.SSH_OPTS}} {{.BOX}} tmux ls{{end}}
-
-  watch:
-    desc: "Refresh the box overview every EVERY seconds (default 60); Ctrl-C to stop"
-    cmds:
-      - >-
-        while true; do clear; task -g box BOX={{.BOX}};
-        sleep {{.EVERY | default "60"}}; done
 
   btop:
     desc: "btop on BOX (or here): interactive CPU, memory, disk and process view"

@@ -6,6 +6,9 @@ version: "3"
 
 vars:
   HPC: "{{.HPC_HOST}}"
+  # Terminal width, read from the terminal device (tput cannot inside Task).
+  TERMCOLS:
+    sh: "{ stty size </dev/tty; } 2>/dev/null | cut -d' ' -f2"
   JOBFMT: "%.10i %.9P %.28j %.2t %.10M %.10l %.4C %.7m %.12b %R"
   ALLFMT: "%.10i %.9P %.12u %.24j %.2t %.10M %.12b %R"
   # rsync with gitignore filters; GNU rsync 3.1+ (macOS: brew install rsync).
@@ -19,13 +22,13 @@ vars:
 
 tasks:
   default:
-    desc: "Overview: your jobs, GPU nodes and who is on them, your quota"
+    desc: "Overview: your jobs with context, GPU nodes and who is on them, your quota"
     requires: {vars: [HPC_HOST]}
     cmds:
+      - task: jobs
       - |
         ssh {{.HPC}} bash -s <<'SH'
         {{.GPUP}}
-        echo "== your jobs"; squeue --me -o "{{.JOBFMT}}"
         echo; echo "== GPU nodes ($P)"
         for n in $(sinfo -h -N -p "$P" -o "%N" | sort -u); do
           scontrol show node $n | awk -v n=$n '/ State=/{s=$1} /CfgTRES/{c=$1} /AllocTRES/{a=$1} END{print n, s, c, a}'
@@ -57,7 +60,28 @@ tasks:
       - '{{.RSYNC}} {{.HPC}}:"{{.SRC}}" "{{.DEST | default "."}}"'
 
   usage:
-    desc: "Cluster-wide use: CPUs and memory per partition, GPUs per node, jobs per user, why jobs wait"
+    desc: "Usage as graphs: CPU and GPU bars, running v queued CPUs by user, why jobs wait, (hpc:timeline has the schedule, hpc:hours your own hours) (HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0; COLS= overrides the detected terminal width, one to three columns by width)"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - |
+        ssh {{.HPC}} "HOURS={{.HOURS | default "24"}} N={{.N | default "12"}} DAYS={{.DAYS | default "7"}} WIDTH={{.WIDTH | default "40"}} COLOR={{.COLOR | default "1"}} COLS={{.COLS | default .TERMCOLS | default "80"}} HPC_GPU_PARTITIONS='{{.HPC_GPU_PARTITIONS}}' bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
+
+  timeline:
+    desc: "When jobs run or are due to start, as a timeline: yours and the largest others (HOURS=24 N=25 COLOR=0; full width, COLS= overrides)"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - |
+        ssh {{.HPC}} "PART=timeline HOURS={{.HOURS | default "24"}} N={{.N | default "25"}} COLOR={{.COLOR | default "1"}} COLS={{.COLS | default .TERMCOLS | default "80"}} bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
+
+  hours:
+    desc: "Your CPU- and GPU-hours by the day each job started (DAYS=14 COLOR=0; side by side when wide)"
+    requires: {vars: [HPC_HOST]}
+    cmds:
+      - |
+        ssh {{.HPC}} "PART=hours DAYS={{.DAYS | default "14"}} COLOR={{.COLOR | default "1"}} COLS={{.COLS | default .TERMCOLS | default "80"}} bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
+
+  usage-text:
+    desc: "Plain-text cluster-wide use: CPUs and memory per partition, GPUs per node, jobs per user, why jobs wait"
     requires: {vars: [HPC_HOST]}
     cmds:
       - |
@@ -89,20 +113,22 @@ tasks:
         SH
 
   top:
-    desc: "Live view of your jobs and their logs: turm on the login node if installed (ALL=1 for everyone's, logs then unreadable; EVERY=10 s; args after -- go to turm), else usage every EVERY s"
+    desc: "Live view of your jobs and their logs (INFO=1 for the job-context view instead of turm): turm on the login node if installed (ALL=1 for everyone's, logs then unreadable; EVERY=10 s; args after -- go to turm), else usage every EVERY s"
     requires: {vars: [HPC_HOST]}
     interactive: true
     cmds:
       - >-
-        if ssh {{.HPC}} 'command -v turm >/dev/null || test -x ~/.local/bin/turm';
+        if [ -z "{{.INFO}}" ] && ssh {{.HPC}} 'command -v turm >/dev/null || test -x ~/.local/bin/turm';
         then ssh -t {{.HPC}} 'PATH=$HOME/.local/bin:$PATH turm --slurm-refresh {{.EVERY | default "10"}} --file-refresh 5 {{if not .ALL}}--me {{end}}{{.CLI_ARGS}}';
-        else while true; do clear; task -g hpc:usage; sleep {{.EVERY | default "30"}}; done; fi
+        else while true; do clear; task -g hpc:jobs; task -g hpc:usage; sleep {{.EVERY | default "30"}}; done; fi
 
   jobs:
-    desc: "Your running and pending jobs (PD shows why it waits), with start estimates"
+    desc: "Your jobs with context: name, time used of limit, where and what each runs, notes (ALL=1 for everyone's), then start estimates for pending ones"
     requires: {vars: [HPC_HOST]}
     cmds:
-      - ssh {{.HPC}} 'squeue --me -o "{{.JOBFMT}}"; echo; squeue --me --start -t PD 2>/dev/null'
+      - |
+        ssh {{.HPC}} "COLOR={{.COLOR | default "1"}} ALL={{.ALL | default "0"}} bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-jobs.sh"
+        ssh {{.HPC}} 'echo; echo "pending start estimates"; squeue --me --start -t PD 2>/dev/null'
 
   gpus:
     desc: "GPU partitions: nodes, GPUs allocated, and every job on them"
@@ -116,10 +142,13 @@ tasks:
         SH
 
   queue:
-    desc: "Everyone's jobs; P=partition to filter"
+    desc: "Queue by partition (CPU and GPU apart, running v pending), then everyone's jobs; P=partition to filter"
     requires: {vars: [HPC_HOST]}
     cmds:
-      - ssh {{.HPC}} 'squeue {{if .P}}-p {{.P}}{{end}} -o "{{.ALLFMT}}"'
+      - |
+        ssh {{.HPC}} "PART=queue PF='{{.P}}' COLOR={{.COLOR | default "1"}} COLS={{.COLS | default .TERMCOLS | default "80"}} HPC_GPU_PARTITIONS='{{.HPC_GPU_PARTITIONS}}' bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
+        echo
+        ssh {{.HPC}} 'squeue {{if .P}}-p {{.P}}{{end}} -o "{{.ALLFMT}}"'
 
   nodes:
     desc: "Partitions, time limits, node states and GPUs"
@@ -172,13 +201,6 @@ tasks:
     interactive: true
     cmds:
       - ssh -t {{.HPC}} 'srun --jobid {{.JOB}} --overlap --pty nvidia-smi'
-
-  watch:
-    desc: "Refresh the overview every EVERY seconds (default 60); Ctrl-C to stop"
-    requires: {vars: [HPC_HOST]}
-    interactive: true
-    cmds:
-      - while true; do clear; date; task -g hpc; sleep {{.EVERY | default "60"}}; done
 
   cancel:
     desc: "Cancel your job JOB=id (asks first)"
