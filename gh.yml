@@ -1,22 +1,73 @@
 version: "3"
 
 # GitHub across repos, with the gh CLI.
+# GH_ME: who @me means in queries (default: gh's active account).
+# GH_AS: a logged-in gh account to run as (e.g. your own when a bot is
+# active); its token is read with `gh auth token --user`.
+# GH_DASH_CONFIG: gh-dash config whose sections prs/issues follow.
+
+vars:
+  ME: '{{.GH_ME | default "@me"}}'
+  DASH: '{{.GH_DASH_CONFIG | default (print .HOME "/.config/gh-dash/config.yml")}}'
+  AUTH: '{{if .GH_AS}}export GH_TOKEN="$(gh auth token --user {{.GH_AS}})";{{end}}'
 
 tasks:
   prs:
-    desc: "Your open PRs across GitHub in one table (✗ failing, … running, ✓ passing, – none), failing first, then reviews asked of you; N rows each"
+    desc: "PRs by the sections of your gh-dash config, as text (GH_ME, GH_AS, N per section)"
+    cmds:
+      - task: _sections
+        vars: {KIND: pr, KEY: prSections}
+
+  issues:
+    desc: "Issues by the issuesSections of your gh-dash config, as text"
+    cmds:
+      - task: _sections
+        vars: {KIND: issue, KEY: issuesSections}
+
+  _sections:
+    internal: true
     cmds:
       - |
+        {{.AUTH}}
+        cfg="{{.DASH}}"
+        if [ -f "$cfg" ]; then
+          # title<TAB>filters for each entry of the KEY list.
+          secs=$(awk -v key="{{.KEY}}:" '
+            $0 ~ "^"key {on=1; next}
+            on && /^[^ #-]/ {on=0}
+            on && /- title:/ {sub(/.*- title: */, ""); t=$0}
+            on && /filters:/ {sub(/.*filters: */, ""); gsub(/"/, ""); print t "\t" $0}
+          ' "$cfg")
+        fi
+        [ -n "$secs" ] || secs=$(printf 'Mine\tis:open author:@me\nReview requested\tis:open review-requested:@me\n')
+        printf '%s\n' "$secs" | while IFS="$(printf '\t')" read -r title filters; do
+          [ -n "$filters" ] || continue
+          # Unscoped sections (only is:/sort:) would search all of GitHub.
+          rest=$(printf '%s' "$filters" | sed -E 's/(^| )(is|sort):[^ ]+//g; s/ //g')
+          [ -n "$rest" ] || continue
+          q=$(printf '%s' "is:{{.KIND}} $filters" | sed -E 's/(^| )sort:[^ ]+//g; s/@me/{{.ME}}/g')
+          echo "== $title  ($q)"
+          gh api -X GET search/issues -f q="$q" -f sort=updated -f per_page={{.N | default "15"}} \
+            --jq '.items[] | [(.repository_url | sub(".*/repos/"; "")) + "#" + (.number|tostring), .title[0:70], .updated_at[0:10]] | @tsv' \
+            | column -t -s "$(printf '\t')"
+          echo
+        done
+
+  status:
+    desc: "Your open PRs in one table with check status (✗ failing, … running, ✓ passing, – none), failing first, then reviews asked of you (GH_ME, GH_AS, N rows)"
+    cmds:
+      - |
+        {{.AUTH}}
         COLOR={{.COLOR | default "1"}}
         if [ "$COLOR" = 0 ]; then R=; Y=; G=; D=; B=; Z=;
         else R=$(printf '\033[31m'); Y=$(printf '\033[33m'); G=$(printf '\033[32m'); D=$(printf '\033[2m'); B=$(printf '\033[1m'); Z=$(printf '\033[0m'); fi
         F='url,repository,number,title,updatedAt,isDraft'
         n={{.N | default "40"}}
-        a=$(gh search prs --author @me --state open --sort updated --limit "$n" --json "$F")
-        f=$(gh search prs --author @me --state open --checks failure --limit "$n" --json url)
-        p=$(gh search prs --author @me --state open --checks pending --limit "$n" --json url)
-        g=$(gh search prs --author @me --state open --checks success --limit "$n" --json url)
-        v=$(gh search prs --review-requested @me --state open --sort updated --limit "$n" --json "$F")
+        a=$(gh search prs --author {{.ME}} --state open --sort updated --limit "$n" --json "$F")
+        f=$(gh search prs --author {{.ME}} --state open --checks failure --limit "$n" --json url)
+        p=$(gh search prs --author {{.ME}} --state open --checks pending --limit "$n" --json url)
+        g=$(gh search prs --author {{.ME}} --state open --checks success --limit "$n" --json url)
+        v=$(gh search prs --review-requested {{.ME}} --state open --sort updated --limit "$n" --json "$F")
         table='def age: ((now - (.updatedAt | fromdateiso8601)) / 86400 | floor) as $d | if $d < 1 then "today" elif $d == 1 then "1 day" else "\($d) days" end;
           def row($g): "  \($g)  \(.repository.nameWithOwner | .[0:34] | . + (" " * (34 - length)))  #\(.number | tostring | . + (" " * (5 - length)))  \(if .isDraft then "draft " else "      " end)\(.title | .[0:58] | . + (" " * (58 - length)))  \($D)\(age)\($Z)";'
         echo "${B}yours${Z}  ${R}✗ failing${Z}  ${Y}… running${Z}  ${G}✓ passing${Z}  ${D}– no checks${Z}"
@@ -43,5 +94,5 @@ tasks:
       - sh: gh extension list | grep -q gh-dash
         msg: "install it: gh extension install dlvhdr/gh-dash"
     cmds:
-      - gh dash
+      - '{{if .GH_AS}}GH_TOKEN="$(gh auth token --user {{.GH_AS}})" {{end}}gh dash'
 
