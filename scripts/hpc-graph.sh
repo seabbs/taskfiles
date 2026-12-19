@@ -29,6 +29,18 @@ function bar(f, w, col,  n) {
 '
 
 
+# GPU partitions (named in HPC_GPU_PARTITIONS, else found from Slurm's GRES).
+GP=${HPC_GPU_PARTITIONS:-}
+[ -n "$GP" ] || GP=$(sinfo -h -o "%P %G" | awk '$2 ~ /gpu/ {sub(/\*$/, "", $1); print $1}' | sort -u | paste -sd, -)
+
+# Shared awk: is this job a GPU job, and how many GPUs does it ask for.
+KIND='
+BEGIN { ng = split(gp, gl, ","); for (i = 1; i <= ng; i++) isg[gl[i]] = 1 }
+function gpus(b) { if (b !~ /gpu/) return 0; if (match(b, /[0-9]+$/)) return substr(b, RSTART, RLENGTH) + 0; return 1 }
+function isgpu(part, b,  m, pl) { if (gpus(b) > 0) return 1; sub(/\*$/, "", part)
+  m = split(part, pl, ","); return (m == 1 && (part in isg)) }
+'
+
 # ---- CPUs by partition ---------------------------------------------------
 s_part() {
   sec "CPUs by partition" "█ in use  ░ free"
@@ -59,31 +71,85 @@ s_gpu() {
 
 # ---- Running versus queued, by user --------------------------------------
 s_users() {
-  sec "Running and queued, by user" "█ running  ▒ queued CPUs"
-  squeue -h -t R,PD -o "%u|%t|%C" | awk -F'|' $AV -v W="$W" -v me="$ME" "$LIB"'
-  $2 == "R" { rj[$1]++; rc[$1] += $3; trj++; trc += $3; seen[$1] = 1 }
-  $2 == "PD" { pj[$1]++; pc[$1] += $3; tpj++; tpc += $3; seen[$1] = 1 }
+  sec "Running and queued, by user" "█ running  ▒ queued"
+  squeue -h -t R,PD -o "%u|%t|%C|%P|%b" | awk -F'|' $AV -v W="$W" -v me="$ME" -v N="$N" -v gp="$GP" "$LIB$KIND"'
+  {
+    g = gpus($5); k = isgpu($4, $5) ? "g" : "c"; amt = (k == "g") ? (g > 0 ? g : 1) : $3
+    seen[k, $1] = 1; users[k, $1] = $1
+    if ($2 == "R") { rj[k]++; ra[k] += amt; ru[k, $1] += amt; rn[k, $1]++ }
+    else { pj[k]++; pa[k] += amt; pu[k, $1] += amt; pn[k, $1]++ }
+  }
   END {
-    printf "999999999\t  %srunning%s  %d jobs, %d CPUs      %spending%s  %d jobs, %d CPUs asked\n",
-      G, Z, trj, trc, Y, Z, tpj, tpc
-    for (u in seen) { t = rc[u] + pc[u]; if (t > mx) mx = t }
-    for (u in seen) {
-      n1 = int(rc[u] / mx * W + 0.5); n2 = int(pc[u] / mx * W + 0.5)
-      lab = (u == me) ? (C "▸ " sprintf("%-10.10s", u) Z) : ("  " sprintf("%-10.10s", u))
-      printf "%d\t%s %s%s%s%s%s%s%s  %s%d run, %d queued%s\n", rc[u] + pc[u], lab,
-        (u == me ? C : G), rep(n1, "█"), Z, Y, rep(n2, "▒"), Z, rep(W - n1 - n2, " "),
-        D, rj[u], pj[u], Z
+    lim = int(N / 2); if (lim < 5) lim = 5
+    for (ki = 1; ki <= 2; ki++) {
+      k = (ki == 1) ? "c" : "g"; name = (k == "c") ? "CPU jobs" : "GPU jobs"; unit = (k == "c") ? "CPUs" : "GPUs"
+      if (ki == 2) print ""
+      printf "  %s%s%s  %s%d running%s, %d %s   %s%d pending%s, %d %s asked\n", B, name, Z, G, rj[k], Z, ra[k], unit, Y, pj[k], Z, pa[k], unit
+      if (!(rj[k] + pj[k])) { print "    " D "none" Z; continue }
+      mx = 0; nu = 0
+      for (key in seen) { split(key, kk, SUBSEP); if (kk[1] != k) continue; u = kk[2]
+        tot[u] = ru[k, u] + pu[k, u]; if (tot[u] > mx) mx = tot[u]; names[++nu] = u }
+      for (r = 0; r < lim && r < nu; r++) {
+        best = ""; bt = -1
+        for (i = 1; i <= nu; i++) { u = names[i]; if (!(u in done) && tot[u] > bt) { bt = tot[u]; best = u } }
+        done[best] = 1; u = best
+        n1 = int(ru[k, u] / mx * W + 0.5); n2 = int(pu[k, u] / mx * W + 0.5)
+        lab = (u == me) ? (C "▸ " sprintf("%-10.10s", u) Z) : ("  " sprintf("%-10.10s", u))
+        printf "  %s %s%s%s%s%s%s%s  %s%d run, %d queued%s\n", lab,
+          (u == me ? C : G), rep(n1, "█"), Z, Y, rep(n2, "▒"), Z, rep(W - n1 - n2, " "),
+          D, rn[k, u], pn[k, u], Z
+      }
+      delete done; delete tot; delete names
+      if (nu > lim) printf "    %s+ %d more users%s\n", D, nu - lim, Z
     }
-  }' | sort -rn -t"$(printf '\t')" -k1,1 | head -n $((N + 1)) | cut -f2-
+  }'
 }
 
 # ---- Why jobs wait -------------------------------------------------------
 s_why() {
   sec "Why pending jobs wait" "share of pending"
-  squeue -h -t PD -o "%r" | sort | uniq -c | sort -rn | head -n 6 | awk $AV -v W="$W" "$LIB"'
-  { c[NR] = $1; r[NR] = $2; t += $1 }
-  END { if (!t) { print "  " D "nothing pending" Z; exit }
-    for (i = 1; i <= NR; i++) printf "  %-22s %s %s%d%s\n", r[i], bar(c[i] / t, W, Y), D, c[i], Z }'
+  squeue -h -t PD -o "%r|%P|%b" | awk -F'|' $AV -v W="$W" -v gp="$GP" "$LIB$KIND"'
+  { k = isgpu($2, $3) ? "g" : "c"; c[k, $1]++; t[k]++; seen[k, $1] = 1 }
+  END {
+    for (ki = 1; ki <= 2; ki++) {
+      k = (ki == 1) ? "c" : "g"; name = (k == "c") ? "CPU queue" : "GPU queue"
+      if (ki == 2) print ""
+      printf "  %s%s%s  %s%d pending%s\n", B, name, Z, D, t[k], Z
+      if (!t[k]) { print "    " D "nothing pending" Z; continue }
+      nr = 0
+      for (key in seen) { split(key, kk, SUBSEP); if (kk[1] == k) rs[++nr] = kk[2] }
+      for (r = 0; r < 4 && r < nr; r++) {
+        best = ""; bt = -1
+        for (i = 1; i <= nr; i++) if (!(rs[i] in done) && c[k, rs[i]] > bt) { bt = c[k, rs[i]]; best = rs[i] }
+        done[best] = 1
+        printf "    %-22.22s %s %s%d%s\n", best, bar(c[k, best] / t[k], W, Y), D, c[k, best], Z
+      }
+      delete done; delete rs
+    }
+  }'
+}
+
+# ---- Queue by partition --------------------------------------------------
+s_queue() {
+  sec "Queue by partition" "█ running  ▒ pending jobs"
+  squeue -h -t R,PD ${PF:+-p "$PF"} -o "%P|%t|%C|%b" | awk -F'|' $AV -v W="$W" -v gp="$GP" "$LIB$KIND"'
+  { part = $1; k = isgpu(part, $4) ? "g" : "c"; g = gpus($4); amt = (k == "g") ? (g > 0 ? g : 1) : $3
+    kind[part] = (kind[part] == "g" || k == "g") ? "g" : "c"; seen[part] = 1
+    if ($2 == "R") { rj[part]++; ra[part] += amt } else { pj[part]++; pa[part] += amt } }
+  END {
+    for (p in seen) { t = rj[p] + pj[p]; if (t > mx[kind[p]]) mx[kind[p]] = t; list[++n] = p }
+    for (r = 1; r <= n; r++) {
+      best = ""; bt = -1
+      for (i = 1; i <= n; i++) if (!(list[i] in done)) {
+        v = (kind[list[i]] == "g" ? 1e6 : 0) + rj[list[i]] + pj[list[i]]
+        if (v > bt) { bt = v; best = list[i] } }
+      done[best] = 1; p = best
+      m = mx[kind[p]]; n1 = int(rj[p] / m * W + 0.5); n2 = int(pj[p] / m * W + 0.5); u = (kind[p] == "g") ? "GPUs" : "CPUs"
+      tag = (kind[p] == "g") ? (Y "GPU" Z) : (G "CPU" Z)
+      printf "  %-12.12s %s  %s%s%s%s%s%s%s  %s%d run · %d pending, %d %s asked%s\n", p, tag,
+        G, rep(n1, "█"), Z, Y, rep(n2, "▒"), Z, rep(W - n1 - n2, " "), D, rj[p], pj[p], pa[p], u, Z
+    }
+  }'
 }
 
 # ---- Timeline ------------------------------------------------------------
@@ -201,6 +267,11 @@ WT=$(( (COLS - 44) / 4 * 4 )); [ "$WT" -gt 120 ] && WT=120; [ "$WT" -lt 24 ] && 
 if [ "${PART:-usage}" = timeline ]; then
   printf '%s%s%s  %s%s%s\n' "$B" "Slurm timeline" "$Z" "$D" "$(date '+%a %d %b %H:%M')" "$Z"
   s_time
+  exit 0
+fi
+if [ "${PART:-usage}" = queue ]; then
+  printf '%s%s%s  %s%s%s\n' "$B" "Slurm queue" "$Z" "$D" "$(date '+%a %d %b %H:%M')" "$Z"
+  s_queue
   exit 0
 fi
 if [ "${PART:-usage}" = hours ]; then

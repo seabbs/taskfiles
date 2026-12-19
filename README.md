@@ -66,7 +66,7 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | `task -g hpc:top` | Live view of your jobs and their logs: [turm](https://github.com/karimknaebel/turm) if installed on the login node (`ALL=1` for everyone's jobs, whose logs you cannot read; refresh every `EVERY`, default 10 s; args after `--` go to turm), else `hpc:usage` on a loop |
 | `task -g hpc:jobs` | Your jobs with context: name, time used of limit, working folder, script, notes, why pending ones wait (`ALL=1` for everyone's); start estimates |
 | `task -g hpc:gpus` | GPU partitions and every job on them |
-| `task -g hpc:queue P=part` | Everyone's jobs, optionally one partition |
+| `task -g hpc:queue P=part` | Queue by partition with CPU and GPU kept apart (running v pending), then everyone's jobs; optionally one partition |
 | `task -g hpc:nodes` | Partitions, time limits, node states, GPUs |
 | `task -g hpc:access` | Your Slurm association and whether each partition accepts a test job |
 | `task -g hpc:history SINCE=date` | Your jobs since a date (default today) |

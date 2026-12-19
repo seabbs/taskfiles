@@ -142,10 +142,13 @@ tasks:
         SH
 
   queue:
-    desc: "Everyone's jobs; P=partition to filter"
+    desc: "Queue by partition (CPU and GPU apart, running v pending), then everyone's jobs; P=partition to filter"
     requires: {vars: [HPC_HOST]}
     cmds:
-      - ssh {{.HPC}} 'squeue {{if .P}}-p {{.P}}{{end}} -o "{{.ALLFMT}}"'
+      - |
+        ssh {{.HPC}} "PART=queue PF='{{.P}}' COLOR={{.COLOR | default "1"}} COLS={{.COLS | default .TERMCOLS | default "80"}} HPC_GPU_PARTITIONS='{{.HPC_GPU_PARTITIONS}}' bash -s" < "{{.TASKFILE_DIR}}/scripts/hpc-graph.sh"
+        echo
+        ssh {{.HPC}} 'squeue {{if .P}}-p {{.P}}{{end}} -o "{{.ALLFMT}}"'
 
   nodes:
     desc: "Partitions, time limits, node states and GPUs"
