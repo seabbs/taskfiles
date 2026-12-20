@@ -40,7 +40,7 @@ Settings live in `~/.config/taskfiles/env` (or the environment), so nothing pers
 
 | Area | Tasks |
 |---|---|
-| Any task, live | `watch` repeats any task in place: `task -g watch EVERY=30 -- hpc:usage`; the shell shorthands take `WATCH=30` instead |
+| Any task, live | `watch` repeats any task in place: `task -g watch EVERY=30 -- hpc:usage`; the shell shorthands take `-w` (30 seconds, or `-w 10`), e.g. `hpc usage -w` |
 | Any machine | `box` (overview), `box:top`, `box:gpu`, `box:disk DIR=`, `box:caches`, `box:prune` (asks first), `box:ports`, `box:attach S=`, `box:btop`, `box:nvtop` |
 | GitHub | `gh:prs`, `gh:issues` (the sections of your gh-dash config, as text; built-in defaults without one), `gh:status` (your open PRs in one table with check status, failing first), `gh:runs`, `gh:dash` (the gh-dash extension) |
 | Git | `git:worktrees` and `git:dirty` (by org, ● uncommitted, ↑ unpushed), `git:prune` (asks first), `git:ui` (lazygit here) |
