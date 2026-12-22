@@ -122,6 +122,13 @@ tasks:
         then ssh -t {{.HPC}} 'PATH=$HOME/.local/bin:$PATH turm --slurm-refresh {{.EVERY | default "10"}} --file-refresh 5 {{if not .ALL}}--me {{end}}{{.CLI_ARGS}}';
         else while true; do clear; task -g hpc:jobs; task -g hpc:usage; sleep {{.EVERY | default "30"}}; done; fi
 
+  ui:
+    desc: "Browse the cluster interactively: tabs for jobs, queue, users, partitions, nodes, history and the graphs; enter goes in, esc goes back, l log, c cancel, ? help (EVERY=30 seconds)"
+    requires: {vars: [HPC_HOST]}
+    interactive: true
+    cmds:
+      - python3 "{{.TASKFILE_DIR}}/scripts/hpc-ui.py" --host "{{.HPC}}" --every {{.EVERY | default "30"}} --gpu-partitions "{{.HPC_GPU_PARTITIONS}}"
+
   jobs:
     desc: "Your jobs with context: name, time used of limit, where and what each runs, notes (ALL=1 for everyone's), then start estimates for pending ones"
     requires: {vars: [HPC_HOST]}

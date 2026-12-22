@@ -60,6 +60,7 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | Task | What it does |
 |---|---|
 | `task -g hpc` | Overview: your jobs with context, GPU nodes and who is on them, your quota |
+| `task -g hpc:ui` | Browse it all interactively: your jobs, the queue, users, partitions, nodes, history and the graphs as tabs. Enter goes in, esc goes back, `l` log, `c` cancel (asks first), `/` filter, `?` every key. Refreshes every `EVERY` seconds (default 30) |
 | `task -g hpc:push [SRC=. DEST=name]` | Copy a local folder to the cluster (default: here to `~/<its name>`), skipping gitignored files and `.git` (`GIT=1` keeps it); `DRY=1` lists; `DELETE=1` mirrors, after asking |
 | `task -g hpc:pull SRC=path [DEST=.]` | Copy a file or folder from the cluster (path relative to home) to here; `DRY=1` lists |
 | `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), and why jobs wait, in one to three columns by terminal width. Settings `N=12 WIDTH=40 COLOR=0` |
@@ -92,5 +93,7 @@ cd "$(mktemp -d)" && curl -sSfLO "$u" && curl -sSfLO "$u.sha256" &&
 Timeline bars for running jobs stop at the time limit, which is an upper bound.
 Pending jobs appear once Slurm has an estimated start, and Slurm gives none for some.
 `hpc:usage` needs only `bash` and `awk` on the cluster, and the script it sends is `scripts/hpc-graph.sh`.
+
+`hpc:ui` runs on your machine and needs only `python3` there (`scripts/hpc-ui.py`, tests in `tests/`: `python3 -m unittest discover tests`).
 
 `nvidia-smi` on the login node shows nothing about compute nodes: use `hpc:gpu-use` on a job.
