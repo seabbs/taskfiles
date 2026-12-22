@@ -122,12 +122,17 @@ tasks:
         then ssh -t {{.HPC}} 'PATH=$HOME/.local/bin:$PATH turm --slurm-refresh {{.EVERY | default "10"}} --file-refresh 5 {{if not .ALL}}--me {{end}}{{.CLI_ARGS}}';
         else while true; do clear; task -g hpc:jobs; task -g hpc:usage; sleep {{.EVERY | default "30"}}; done; fi
 
+  brief:
+    desc: "Short summary of each cluster: what it is, how busy, what is free, your jobs and what failed. Cached: asks each cluster at most every 10 minutes (HPC_HOSTS='a b' for several; FRESH=1 asks again after 1 minute; LINE=1 for one line; COLOR=0)"
+    cmds:
+      - python3 "{{.TASKFILE_DIR}}/scripts/hpc-brief.py" --hosts "{{.HPC_HOSTS | default .HPC_HOST}}" --gpu-partitions "{{.HPC_GPU_PARTITIONS}}" {{if .FRESH}}--fresh{{end}} {{if .LINE}}--line{{end}} {{if eq (.COLOR | default "1" | toString) "0"}}--plain{{end}}
+
   ui:
-    desc: "Browse the cluster interactively: tabs for jobs, queue, users, partitions, nodes, history and the graphs; enter goes in, esc goes back, l log, c cancel, ? help (EVERY=30 seconds)"
+    desc: "Browse the cluster interactively: tabs for jobs, queue, users, partitions, nodes, history and the graphs; enter goes in, esc goes back, l log, c cancel, ? help (EVERY=60 seconds; stops asking after 10 minutes without a key)"
     requires: {vars: [HPC_HOST]}
     interactive: true
     cmds:
-      - python3 "{{.TASKFILE_DIR}}/scripts/hpc-ui.py" --host "{{.HPC}}" --every {{.EVERY | default "30"}} --gpu-partitions "{{.HPC_GPU_PARTITIONS}}"
+      - python3 "{{.TASKFILE_DIR}}/scripts/hpc-ui.py" --host "{{.HPC}}" --every {{.EVERY | default "60"}} --gpu-partitions "{{.HPC_GPU_PARTITIONS}}"
 
   jobs:
     desc: "Your jobs with context: name, time used of limit, where and what each runs, notes (ALL=1 for everyone's), then start estimates for pending ones"

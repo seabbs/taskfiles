@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Interactive Slurm browser: tabs, drill-down, logs. Runs on your machine.
 
-One snapshot of the queue and nodes comes over ssh every EVERY seconds, and
+One snapshot of the queue and nodes comes over ssh every EVERY seconds (and none once left alone), and
 the tables are all cut from it, so moving between them needs no new call.
 The graph tabs run hpc-graph.sh on the login node. Standard library only.
 """
@@ -117,17 +117,23 @@ def parse_nodes(lines):
     return nodes
 
 
+def split_blocks(text):
+    """{name: lines} from a reply with an @@name line above each part."""
+    blocks, name = {}, None
+    for line in text.split("\n"):
+        if line.startswith("@@"):
+            name = line[2:]
+            blocks[name] = []
+        elif name and line:
+            blocks[name].append(line)
+    if "end" not in blocks:
+        raise ValueError("incomplete reply from the cluster")
+    return blocks
+
+
 class Snapshot:
     def __init__(self, text, gpu_parts=()):
-        blocks, name = {}, None
-        for line in text.split("\n"):
-            if line.startswith("@@"):
-                name = line[2:]
-                blocks[name] = []
-            elif name and line:
-                blocks[name].append(line)
-        if "end" not in blocks:
-            raise ValueError("incomplete reply from the cluster")
+        blocks = split_blocks(text)
         self.me = (blocks["me"] or [""])[0].strip()
         self.nodes = parse_nodes(blocks["nodes"])
         gpu_parts = set(gpu_parts) or {
@@ -782,7 +788,7 @@ echo; echo "== efficiency"; seff {0} 2>/dev/null; fi; true
 
 
 class Log(Text):
-    every = 5
+    every = 10
     hint = "e stderr/stdout  f follow  / filter lines"
 
     def __init__(self, app, job):
@@ -872,7 +878,10 @@ class Help(Text):
 
 
 class App:
-    def __init__(self, host, every=30, gpu_parts=()):
+    IDLE = 600  # stop asking the cluster after this long without a key
+
+    def __init__(self, host, every=60, gpu_parts=()):
+        self.touched = time.time()
         self.remote = Remote(host)
         self.host, self.every, self.gpu_parts = host, every, gpu_parts
         self.kind = None
@@ -972,7 +981,9 @@ class App:
         if v.filter:
             bits.append("filter: " + v.filter)
         self.put(1, x + 2, "  ·  ".join(bits), DIM)
-        if v.key() in self.remote.busy:
+        if self.asleep():
+            right, st = "paused, any key wakes it", tint(YELLOW)
+        elif v.key() in self.remote.busy:
             right, st = "loading…", tint(YELLOW)
         elif err:
             right, st = "error: " + err, tint(RED)
@@ -1251,10 +1262,13 @@ class App:
                 self.say("nvidia-smi needs a running GPU job of yours")
         return True
 
+    def asleep(self):
+        return time.time() - self.touched > self.IDLE
+
     def tick(self):
         """Refresh what is on screen when it is due."""
         v = self.view
-        if isinstance(v, Help):
+        if isinstance(v, Help) or self.asleep():
             return
         for key, every, run in (
                 ("snapshot", self.every, self.snapshot),
@@ -1290,7 +1304,8 @@ class App:
                 continue
             except KeyboardInterrupt:
                 return
-            if not self.handle(c):
+            woke, self.touched = self.asleep(), time.time()
+            if not woke and not self.handle(c):
                 return
             self.tick()
             self.draw()
@@ -1299,7 +1314,7 @@ class App:
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--host", default=os.environ.get("HPC_HOST"))
-    p.add_argument("--every", type=int, default=30, help="seconds")
+    p.add_argument("--every", type=int, default=60, help="seconds")
     p.add_argument("--gpu-partitions", default="")
     a = p.parse_args()
     if not a.host:

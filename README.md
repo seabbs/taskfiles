@@ -29,6 +29,7 @@ Settings live in `~/.config/taskfiles/env` (or the environment), so nothing pers
 |---|---|---|
 | `BOX_HOST` | `box:*` | SSH alias of the machine to check; unset means this machine (`BOX=` overrides per call) |
 | `HPC_HOST` | `hpc:*` | SSH alias of the cluster's login node |
+| `HPC_HOSTS` | `hpc:brief` | Several clusters to summarise, e.g. `"a b"` (default: `HPC_HOST`) |
 | `HPC_GPU_PARTITIONS` | `hpc:*` | GPU partitions, if Slurm's GRES does not show them |
 | `CODE_DIR`, `CODE_DEPTH`, `CODE_SKIP` | `git:*` | Where your repos are (default `~/code`, 3 deep), and paths to skip (default `/archive/`) |
 | `CACHE_PATHS` | `box:caches` | Extra cache folders to size |
@@ -60,7 +61,8 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | Task | What it does |
 |---|---|
 | `task -g hpc` | Overview: your jobs with context, GPU nodes and who is on them, your quota |
-| `task -g hpc:ui` | Browse it all interactively: your jobs, the queue, users, partitions, nodes, history and the graphs as tabs. Enter goes in, esc goes back, `l` log, `c` cancel (asks first), `/` filter, `?` every key. Refreshes every `EVERY` seconds (default 30) |
+| `task -g hpc:ui` | Browse it all interactively: your jobs, the queue, users, partitions, nodes, history and the graphs as tabs. Enter goes in, esc goes back, `l` log, `c` cancel (asks first), `/` filter, `?` every key. Refreshes every `EVERY` seconds (default 60), and stops after 10 minutes without a key |
+| `task -g hpc:brief` | Short summary per cluster: what it is, how busy, what is free, your jobs, what ended or failed in the last day. Cached, so each cluster is asked at most every 10 minutes; `FRESH=1` lowers that to 1 minute, `LINE=1` gives one line |
 | `task -g hpc:push [SRC=. DEST=name]` | Copy a local folder to the cluster (default: here to `~/<its name>`), skipping gitignored files and `.git` (`GIT=1` keeps it); `DRY=1` lists; `DELETE=1` mirrors, after asking |
 | `task -g hpc:pull SRC=path [DEST=.]` | Copy a file or folder from the cluster (path relative to home) to here; `DRY=1` lists |
 | `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), and why jobs wait, in one to three columns by terminal width. Settings `N=12 WIDTH=40 COLOR=0` |
@@ -94,6 +96,7 @@ Timeline bars for running jobs stop at the time limit, which is an upper bound.
 Pending jobs appear once Slurm has an estimated start, and Slurm gives none for some.
 `hpc:usage` needs only `bash` and `awk` on the cluster, and the script it sends is `scripts/hpc-graph.sh`.
 
-`hpc:ui` runs on your machine and needs only `python3` there (`scripts/hpc-ui.py`, tests in `tests/`: `python3 -m unittest discover tests`).
+`hpc:ui` and `hpc:brief` run on your machine and need only `python3` there (`scripts/hpc-ui.py`, `scripts/hpc-brief.py`, tests in `tests/`: `python3 -m unittest discover tests`).
+To point any other `hpc:*` task at another cluster, set the host in front: `HPC_HOST=other task -g hpc:usage`.
 
 `nvidia-smi` on the login node shows nothing about compute nodes: use `hpc:gpu-use` on a job.
