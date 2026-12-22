@@ -194,11 +194,15 @@ def brief(host, f, age, colour=True):
 
 
 def line(host, f):
-    """One line for a status bar: running, waiting, failed in a day."""
+    """One line for a status bar: share of CPUs taken, then your jobs."""
+    parts = f["snap"].parts
+    total = sum(p.cpus for p in parts)
+    used = sum(p.cpus_used for p in parts)
+    load = " %d%%" % round(100 * used / total) if total else ""
     bits = ["●%d" % len(f["run"])] if f["run"] else []
     bits += ["○%d" % len(f["wait"])] if f["wait"] else []
     bits += ["✗%d" % len(failed(f))] if failed(f) else []
-    return "%s %s" % (f["name"] or host, " ".join(bits)) if bits else ""
+    return " ".join([(f["name"] or host) + load] + bits)
 
 
 # ---- cache ---------------------------------------------------------------

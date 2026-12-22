@@ -60,7 +60,7 @@ tasks:
       - '{{.RSYNC}} {{.HPC}}:"{{.SRC}}" "{{.DEST | default "."}}"'
 
   usage:
-    desc: "Usage as graphs: CPU and GPU bars, running v queued CPUs by user, why jobs wait, (hpc:timeline has the schedule, hpc:hours your own hours) (HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0; COLS= overrides the detected terminal width, one to three columns by width)"
+    desc: "Usage as graphs: CPU and GPU bars, CPUs and GPUs in use and queued by user, why jobs wait, (hpc:timeline has the schedule, hpc:hours your own hours) (HOURS=24 N=12 DAYS=7 WIDTH=40 COLOR=0; COLS= overrides the detected terminal width, one to three columns by width)"
     requires: {vars: [HPC_HOST]}
     cmds:
       - |

@@ -65,7 +65,7 @@ A `ControlMaster`/`ControlPersist` entry on the alias reuses one connection acro
 | `task -g hpc:brief` | Short summary per cluster: what it is, how busy, what is free, your jobs, what ended or failed in the last day. Cached, so each cluster is asked at most every 10 minutes; `FRESH=1` lowers that to 1 minute, `LINE=1` gives one line |
 | `task -g hpc:push [SRC=. DEST=name]` | Copy a local folder to the cluster (default: here to `~/<its name>`), skipping gitignored files and `.git` (`GIT=1` keeps it); `DRY=1` lists; `DELETE=1` mirrors, after asking |
 | `task -g hpc:pull SRC=path [DEST=.]` | Copy a file or folder from the cluster (path relative to home) to here; `DRY=1` lists |
-| `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, running against queued CPUs per user (you marked `▸`), and why jobs wait, in one to three columns by terminal width. Settings `N=12 WIDTH=40 COLOR=0` |
+| `task -g hpc:usage` | Usage as graphs: CPU use per partition, GPU nodes, CPUs and GPUs in use and queued per user (you marked `▸`), and why jobs wait, in one to three columns by terminal width. Settings `N=12 WIDTH=40 COLOR=0` |
 | `task -g hpc:hours DAYS=14` | Your CPU- and GPU-hours by the day each job started, side by side when wide |
 | `task -g hpc:timeline HOURS=24 N=25` | When jobs run or are due to start: yours and the largest others, one bar per job, full terminal width |
 | `task -g hpc:usage-text N=10` | The same facts as plain text, with memory and node states |

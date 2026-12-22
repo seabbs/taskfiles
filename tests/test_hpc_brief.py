@@ -41,7 +41,7 @@ class Brief(unittest.TestCase):
             self.assertIn(want, text)
 
     def test_line(self):
-        self.assertEqual(hb.line("h", hb.facts(REPLY)), "mycluster ●1 ○1 ✗2")
+        self.assertEqual(hb.line("h", hb.facts(REPLY)), "mycluster 47% ●1 ○1 ✗2")
 
 
 class Cache(unittest.TestCase):
